@@ -110,6 +110,9 @@ export async function copyItemsFromRoots(options) {
                     return st.isDirectory() || st.isFile();
                 },
             });
+            // Node's docs do not promise that fs.cp makes the folder when the filter leaves nothing in it to copy. Node
+            // 20.19, 22.17, 24.14 and 26.8 do make it; 22.5, the oldest this package supports, was not tried. With
+            // recursive: true this is a no-op when the folder is there, and the readdir below needs the folder.
             await fs.mkdir(temp, { recursive: true });
             if ((await fs.readdir(temp)).length === 0) {
                 // Renaming an empty folder onto an empty folder succeeds, so it cannot tell which run was first. mkdir can.
