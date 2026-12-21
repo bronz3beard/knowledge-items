@@ -66,6 +66,10 @@ finding, a hand-off note.
 What holds for one project only (its rules, its conventions, its setup)
 belongs in that project's `AGENTS.md`, not in a knowledge item.
 
+Never put a secret in an item: no password, key, token or personal data.
+Items are plain, unencrypted files, and every agent that is connected to the
+store can read every item, from any project.
+
 The project name on an item is an optional tag. It helps to find a hand-off
 again, and a list can be filtered by it. It never hides an item: a list
 without a filter shows every item, with any project name or with none.
@@ -100,7 +104,8 @@ The folder does not have to exist. It is made by the first `create`.
 ## Antigravity's knowledge items, and these
 
 Google Antigravity, a coding tool built around AI agents, has its own
-"knowledge items". This package takes the idea and the folder shape. It is
+"knowledge items". This package takes the idea and a similar folder shape,
+as third parties describe it. It is
 not Google's code. It does not read or write Antigravity's folder, and its
 code names no editor's folder.
 

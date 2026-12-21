@@ -35,6 +35,7 @@ one.
 - The README is now a user guide: what an item is, why use one, where the
   store is and how to move it, how to work with no items, a first item step by
   step, approving, deleting, and how these items differ from Antigravity's.
+  It says never to put a secret in an item.
 - `src/store.ts` is split into one file per job; see "Inside the library" in
   `ARCHITECTURE.md`. The split changes no export and no behaviour.
 - Every exported function and type has a JSDoc comment.
