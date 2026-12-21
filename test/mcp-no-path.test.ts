@@ -63,6 +63,12 @@ describe('no MCP text holds the store path', () => {
     assert.deepEqual(new Set(texts), new Set(['The store folder (KI_HOME) cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).']));
   });
 
+  it('a relative KI_HOME: every call says it must be absolute, without the value, which may hold a folder name', async () => {
+    const texts = await everyText(path.join('ki-relative-typo', 'store'));
+    assert.ok(texts.every((text) => !text.includes('ki-relative-typo')), texts.join('\n'));
+    assert.deepEqual(new Set(texts), new Set(['KI_HOME must be an absolute path.']));
+  });
+
   it('a file at the name of the lock: the lock is named in the store folder, and removing it lets the create through', async () => {
     const home = tempDir('store');
     writeFileSync(path.join(home, '.lock-x'), 'x');

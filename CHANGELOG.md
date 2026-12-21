@@ -15,8 +15,10 @@ one.
 - The MCP server's texts do not show the store's path to the model, as the
   path holds the user's home folder name: they say "the store folder
   (KI_HOME)", and name a lock folder as `".lock-<slug>" in the store folder
-  (KI_HOME)`. The command line still shows the path. New: the
-  optional `withoutPath` text of a `KiError`.
+  (KI_HOME)`. A `KI_HOME` that is not an absolute path is reported as
+  "KI_HOME must be an absolute path.", without its value. The command line
+  still shows the path and the value. New: the optional `withoutPath` text of
+  a `KiError`.
 - A copy with nothing to copy no longer makes an empty store folder.
 - A copy whose store folder cannot be made stops with one `KiError` that says
   why, where it reported every item as skipped ("could not be copied (error

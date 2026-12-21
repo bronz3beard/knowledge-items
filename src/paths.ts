@@ -9,7 +9,10 @@ import { KiError, SLUG_PATTERN } from './types.js';
 export function resolveKiHome(env: Record<string, string | undefined> = process.env): string {
   const fromEnv = env.KI_HOME;
   if (fromEnv === undefined || fromEnv === '') return path.join(os.homedir(), '.knowledge-items');
-  if (!path.isAbsolute(fromEnv)) throw new KiError(`KI_HOME must be an absolute path, but it is ${escapeText(JSON.stringify(fromEnv))}.`);
+  // The MCP text leaves the value out: a typo in it can hold the user's home folder name.
+  if (!path.isAbsolute(fromEnv)) {
+    throw new KiError(`KI_HOME must be an absolute path, but it is ${escapeText(JSON.stringify(fromEnv))}.`, { withoutPath: 'KI_HOME must be an absolute path.' });
+  }
   return path.normalize(fromEnv);
 }
 

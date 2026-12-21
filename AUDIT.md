@@ -47,8 +47,8 @@ ok: 38 files, identical
 
 [3/4] Run the tests
 ...
-ℹ tests 300
-ℹ pass 300
+ℹ tests 301
+ℹ pass 301
 ℹ fail 0
 
 [4/4] Scan the files for secrets, home paths and extra private words
@@ -132,7 +132,7 @@ test/cli.test.ts                the command, run as a real process
 test/mcp-server.test.ts         the server, over real stdio with a real MCP client
 test/mcp-limits.test.ts         the server's size limits
 test/mcp-text.test.ts           every text the server returns, with hostile values
-test/mcp-no-path.test.ts        no text the server returns holds the store's path, also of a lock
+test/mcp-no-path.test.ts        no text the server returns holds the store's path, also of a lock, or a relative KI_HOME
 test/scan.test.ts               the publish scan, run on temp folders with invented words
 test/spec.test.ts               spec, schema, code and version say the same thing
 test/fixtures/store/            two example items, invented for the tests
@@ -167,7 +167,7 @@ network or git.
 | `copy-robust.test.ts`    | A FIFO inside an item, an unreadable item, a root that is a plain file, an entry that holds the store and a root inside the store are each reported in `skipped`, and everything else is still copied. An empty item folder is copied by exactly one of three runs at once. A store folder that cannot be made (a file at its path, a file above it) stops the run with one plain `KiError`. |
 | `mcp-limits.test.ts`     | A summary over 2,000 characters and an artifact over 256 KB get a plain tool error and write nothing. The tool descriptions and the README state the limits. A request line over 10 MB ends the server with one plain stderr line and a non-zero exit code; a normal end of input exits with 0. An artifact not named `.md` is stored, as the description says. |
 | `mcp-text.test.ts`       | With a project name (from a `package.json`), a stored summary, approver and reference that hold a line break, a tab, a bidi override and a zero-width space: the success lines of create and approve stay one line; `read` has one `Approval:` line; `list` is JSON with the same values and no raw format character, line separator or paragraph separator (the wider set is checked in `text-output.test.ts`); nine error paths (bad slug, bad name, big artifact, duplicate name, bad status, missing item, unknown tool) each stay one line. |
-| `mcp-no-path.test.ts`    | With no store, a file or a link to nothing at the store's path, a file above it, a store that cannot be made, a link to a folder that cannot be reached and a file at the name of the lock, every text of the four tools leaves out the path and says "the store folder (KI_HOME)". Removing the file at the lock's name lets the create through. |
+| `mcp-no-path.test.ts`    | With no store, a file or a link to nothing at the store's path, a file above it, a store that cannot be made, a link to a folder that cannot be reached and a file at the name of the lock, every text of the four tools leaves out the path and says "the store folder (KI_HOME)". A relative `KI_HOME`: every text says "KI_HOME must be an absolute path.", without the value. Removing the file at the lock's name lets the create through. |
 | `scan.test.ts`           | The scripts hold no word list and no hash. Extra private words come from the environment variable or the words file, are counted in the output and never printed. Home paths of five shapes are found. The words file is in `.gitignore`. |
 | `reader-compat.test.ts`  | A strict outside reader, restated in the test, keeps both fixture items and items this library wrote: required `summary`, `projectName`, `updatedAt`; only `human-approved` counts as approved; `decision` survives; every item is a real folder and every file a regular file; a link at the store root is read, a link per item is refused.                                                                 |
 | `no-store.test.ts`       | With no store folder, `list` and `validate` print nothing on stdout, say on stderr that the folder does not exist yet, and exit 0; an empty store folder says nothing. The library lists nothing and reads nothing; `read`, `approve` and `validate` of one item say "not found (the store folder does not exist yet)", in the library, on the command line and, for `read`, in the MCP tool. The MCP tool lists no items as JSON, with no error, and says in a second text that the store folder (KI_HOME) does not exist yet, without its path; with an empty store folder it gives the list alone. None of these makes a folder; the first create makes the store. |

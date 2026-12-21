@@ -9,8 +9,10 @@ export function resolveKiHome(env = process.env) {
     const fromEnv = env.KI_HOME;
     if (fromEnv === undefined || fromEnv === '')
         return path.join(os.homedir(), '.knowledge-items');
-    if (!path.isAbsolute(fromEnv))
-        throw new KiError(`KI_HOME must be an absolute path, but it is ${escapeText(JSON.stringify(fromEnv))}.`);
+    // The MCP text leaves the value out: a typo in it can hold the user's home folder name.
+    if (!path.isAbsolute(fromEnv)) {
+        throw new KiError(`KI_HOME must be an absolute path, but it is ${escapeText(JSON.stringify(fromEnv))}.`, { withoutPath: 'KI_HOME must be an absolute path.' });
+    }
     return path.normalize(fromEnv);
 }
 /** The store folder must be absolute: a relative one would depend on where the caller happens to run. */
