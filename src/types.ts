@@ -173,6 +173,7 @@ export class KiError extends Error {
    */
   readonly withoutPath?: string;
 
+  /** `message` is for the command line and the library; `options.withoutPath`, when the message holds a path, for the MCP server. */
   constructor(message: string, options: { withoutPath?: string } = {}) {
     super(message);
     this.withoutPath = options.withoutPath;

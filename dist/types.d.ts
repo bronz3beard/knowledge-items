@@ -156,6 +156,7 @@ export declare class KiError extends Error {
      * (KI_HOME)" instead. The MCP server shows this one to the model. Undefined when the message holds no path.
      */
     readonly withoutPath?: string;
+    /** `message` is for the command line and the library; `options.withoutPath`, when the message holds a path, for the MCP server. */
     constructor(message: string, options?: {
         withoutPath?: string;
     });
