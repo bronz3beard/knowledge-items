@@ -6,8 +6,10 @@ Items stay optional: everything works with no store folder and with an empty
 one.
 
 - `list` and `validate` on the command line say on stderr that the store
-  folder does not exist yet and that the first create makes it. They still
-  exit with code 0, and stdout (also with `--json`) is unchanged.
+  folder does not exist yet and that the first create makes it, if that
+  folder can be made. They still exit with code 0, and stdout (also with
+  `--json`) is unchanged. The MCP tool `list_knowledge_items` says the same
+  in a second text; the first text is still the JSON list.
 - A copy with nothing to copy no longer makes an empty store folder.
 - A copy whose store folder cannot be made stops with one `KiError` that says
   why, where it reported every item as skipped ("could not be copied (error

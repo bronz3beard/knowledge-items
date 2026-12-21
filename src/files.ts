@@ -38,6 +38,9 @@ export async function storeNotAFolder(home: string): Promise<KiError | undefined
   return new KiError(`The store folder ${escapeText(home)} is not a folder. Move what is there, or use another store folder (KI_HOME).`);
 }
 
+/** True when nothing at all is at the store's path. Most users never make a store, so that is a normal state. */
+export const storeIsMissing = (home: string): Promise<boolean> => fs.lstat(home).then(() => false, (error: unknown) => hasCode(error, 'ENOENT'));
+
 /** The error for a store folder that cannot be made. ENOTDIR on the store's path means a folder above it is not one. */
 export function storeCannotBeMade(home: string, error: unknown): KiError {
   const reason = hasCode(error, 'ENOTDIR') ? 'a part of its path is not a folder' : plainFsReason(error);

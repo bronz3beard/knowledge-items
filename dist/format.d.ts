@@ -5,5 +5,7 @@ import type { KnowledgeItem } from './types.js';
  * that a person runs it.
  */
 export declare function skippedNote(skipped: readonly string[], reader: 'cli' | 'mcp'): string | undefined;
+/** What a list with no store folder says, on the command line and in the MCP tool. The folder may not be makeable there. */
+export declare const noStoreNote: (home: string) => string;
 /** An item as text for a person or a model: the header lines, the references, then each artifact in a code fence. */
 export declare function formatKnowledgeItem(item: KnowledgeItem): string;

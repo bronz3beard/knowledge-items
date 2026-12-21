@@ -2,7 +2,7 @@
 // where a person reads it, and create nothing.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, readdirSync, rmdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -15,7 +15,8 @@ function run(home: string, args: string[]): { code: number | null; out: string; 
   return { code: result.status, out: result.stdout, err: result.stderr };
 }
 
-const noStoreLine = (home: string): string => `No knowledge items yet. The store folder ${home} does not exist; it is made on the first create.\n`;
+const noStoreText = (home: string): string => `No knowledge items yet. The store folder ${home} does not exist; the first create makes it, if that folder can be made.`;
+const noStoreLine = (home: string): string => `${noStoreText(home)}\n`;
 
 describe('the command with no store folder', () => {
   it('list prints nothing, says why on stderr, exits 0 and creates nothing', () => {
@@ -70,13 +71,24 @@ describe('every call with no store folder', () => {
 });
 
 describe('the MCP server with no store folder', () => {
-  it('lists no items, with no error, and creates nothing', async () => {
+  it('lists no items as JSON, says why in a second text, with no error, and creates nothing', async () => {
     const home = path.join(tempDir('none'), 'store');
     const client = new Client({ name: 'test-client', version: '0.0.0' });
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER], env: childEnv(home), cwd: tempDir('project') }));
     try {
       const listed = await client.callTool({ name: 'list_knowledge_items', arguments: {} });
-      assert.deepEqual(listed, { content: [{ type: 'text', text: '[]' }], isError: false });
+      assert.deepEqual(listed, {
+        content: [
+          { type: 'text', text: '[]' },
+          { type: 'text', text: noStoreText(home) },
+        ],
+        isError: false,
+      });
+      // An empty store folder: the list alone.
+      mkdirSync(home);
+      const empty = await client.callTool({ name: 'list_knowledge_items', arguments: {} });
+      assert.deepEqual(empty, { content: [{ type: 'text', text: '[]' }], isError: false });
+      rmdirSync(home);
     } finally {
       await client.close();
     }

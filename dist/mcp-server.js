@@ -4,7 +4,8 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { formatKnowledgeItem, skippedNote } from './format.js';
+import { storeIsMissing } from './files.js';
+import { formatKnowledgeItem, noStoreNote, skippedNote } from './format.js';
 import { fileURLToPath } from 'node:url';
 import { deriveProjectName } from './project.js';
 import { KiService } from './store.js';
@@ -19,7 +20,8 @@ const TOOLS = [
     {
         name: 'list_knowledge_items',
         description: 'Lists all knowledge items in the store: slug, summary and project. Items are shared across all projects; the project is an optional tag, and so is the filter. ' +
-            'An empty list is normal: many users have no items, and nothing needs them. Folders that are not complete items are not listed; a second text then says how many.',
+            'An empty list is normal: many users have no items, and nothing needs them. Folders that are not complete items are not listed; a second text then says how many. ' +
+            'With no store folder yet, a second text says so.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -97,6 +99,8 @@ async function callTool(service, { name, args }) {
             const skippedLine = skippedNote(skipped, 'mcp');
             if (skippedLine !== undefined)
                 result.content.push({ type: 'text', text: skippedLine });
+            if (items.length === 0 && (await storeIsMissing(service.home)))
+                result.content.push({ type: 'text', text: noStoreNote(service.home) });
             return result;
         }
         case 'read_knowledge_item': {

@@ -170,7 +170,7 @@ ki list
 ```
 
 ```text
-No knowledge items yet. The store folder /path/to/ki-demo does not exist; it is made on the first create.
+No knowledge items yet. The store folder /path/to/ki-demo does not exist; the first create makes it, if that folder can be made.
 ```
 
 Add an item: write its text in a Markdown file, then create the item.

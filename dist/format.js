@@ -20,6 +20,8 @@ export function skippedNote(skipped, reader) {
     const command = 'the validate command of the knowledge-items command line';
     return reader === 'cli' ? `${what} Run ${command} to see why.` : `${what} A person can see why by running ${command}.`;
 }
+/** What a list with no store folder says, on the command line and in the MCP tool. The folder may not be makeable there. */
+export const noStoreNote = (home) => `No knowledge items yet. The store folder ${oneLine(home)} does not exist; the first create makes it, if that folder can be made.`;
 /** An item as text for a person or a model: the header lines, the references, then each artifact in a code fence. */
 export function formatKnowledgeItem(item) {
     const { metadata } = item;

@@ -4,7 +4,8 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
-import { formatKnowledgeItem, skippedNote } from './format.js';
+import { storeIsMissing } from './files.js';
+import { formatKnowledgeItem, noStoreNote, skippedNote } from './format.js';
 import { deriveProjectName } from './project.js';
 import { resolveKiHome } from './paths.js';
 import { KiService } from './store.js';
@@ -37,10 +38,6 @@ const print = (value: string): void => void process.stdout.write(value.endsWith(
 const printJson = (value: unknown): void => print(safeJson(value));
 /** A message for a person: stderr, so that stdout holds only the result, also with --json. */
 const note = (value: string): void => void process.stderr.write(`${value}\n`);
-
-/** True when the store folder is not there at all. Most users never make one, so that is a normal state, not an error. */
-const storeIsMissing = (home: string): Promise<boolean> => fs.lstat(home).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
-const noStoreNote = (home: string): string => `No knowledge items yet. The store folder ${escapeText(home)} does not exist; it is made on the first create.`;
 
 function needSlug(positionals: string[]): string {
   const slug = positionals[1];
