@@ -1,23 +1,14 @@
-// The store: one folder per item under KI_HOME.
-//
-//   <KI_HOME>/<slug>/metadata.json
-//   <KI_HOME>/<slug>/artifacts/*.md
-//
-// Every write goes to a temp name in the store root (it starts with a dot, so no reader takes it for an item) and is
-// renamed into place, so a reader never sees half a file or half a new item.
-import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { locked } from './item-lock.js';
 import { CLEAR_PREFIX, lockIsHeld } from './lock.js';
-import { escapeText, plainFsReason, quoted } from './text.js';
-import { hasCode, lstatIfThere, placeIfFree, renameLostToExisting } from './files.js';
-import { checkInput, cleanApproval, isRecord, parseJson, refusal, validateMetadata } from './metadata.js';
+import { plainFsReason } from './text.js';
+import { hasCode, lstatIfThere } from './files.js';
+import { cleanApproval, parseJson, refusal, validateMetadata } from './metadata.js';
 import { assertAbsoluteHome, assertSlug, isValidSlug, nameKey, resolveKiHome } from './paths.js';
 import * as read from './read.js';
+import * as write from './write.js';
 import { KEPT_PREFIX, KiError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, TEMP_PREFIX, } from './types.js';
-const notRegularMessage = (name, slug) => `The artifact ${quoted(name)} cannot be written: artifacts/${escapeText(name)} in "${slug}" is not a regular file.`;
-const sameFileMessage = (name, slug) => `The artifact name ${quoted(name)} is the same file as an existing file of "${slug}" on this file system. Use that file's exact name to replace it, or another name.`;
 export class KiService {
     home;
     ctx;
@@ -52,111 +43,7 @@ export class KiService {
      * is, known or not, and artifacts the input does not name stay in place. The whole call holds the item's lock.
      */
     async upsertKnowledgeItem(input) {
-        checkInput(input, this.ctx.nameKey);
-        const approval = input.approval === undefined ? undefined : cleanApproval(input.approval);
-        await fs.mkdir(this.home, { recursive: true });
-        return locked(this.ctx, input.slug, () => this.upsertLocked(input, approval));
-    }
-    async upsertLocked(input, approval) {
-        const itemDir = path.join(this.home, input.slug);
-        const existing = await read.readMetadata(this.home, input.slug);
-        const now = this.ctx.now().toISOString();
-        const metadata = {
-            ...existing,
-            summary: input.summary,
-            // Set once. Whatever an older writer stored is kept as it is, never replaced.
-            createdAt: existing?.createdAt !== undefined ? existing.createdAt : now,
-            updatedAt: now,
-        };
-        if (input.projectName !== undefined)
-            metadata.projectName = input.projectName;
-        // A project the item already has is kept.
-        else if (metadata.projectName === undefined && input.defaultProjectName !== undefined)
-            metadata.projectName = input.defaultProjectName;
-        if (input.references !== undefined)
-            metadata.references = input.references;
-        if (input.tags !== undefined)
-            metadata.tags = input.tags;
-        if (approval !== undefined)
-            metadata.approval = approval;
-        // An approval is for the text that was approved: a change to the summary or to an artifact makes it a draft again.
-        else if (isRecord(existing?.approval) && existing.approval.status === 'human-approved' && (existing.summary !== input.summary || (await this.changesAnArtifact(input)))) {
-            metadata.approval = { status: 'draft', timestamp: now };
-        }
-        // Never write what validate rejects: a broken field this update does not replace stops it.
-        const problems = validateMetadata(metadata).errors;
-        if (problems.length > 0)
-            throw new KiError(refusal({ slug: input.slug, problems, call: 'update' }));
-        await this.checkArtifactTargets(input.slug, input.artifacts);
-        const metadataText = JSON.stringify(metadata, null, 2);
-        const result = { slug: input.slug, metadata, artifacts: input.artifacts };
-        const isNew = (await fs.lstat(itemDir).catch(() => undefined)) === undefined;
-        if (isNew && (await this.createWhole({ itemDir, metadataText, artifacts: input.artifacts })))
-            return result;
-        // The item is there, or something outside this package (a copy, a person) made it a moment ago.
-        if (isNew)
-            return this.upsertLocked(input, approval);
-        await this.assertRealFolder(itemDir, input.slug);
-        await this.replaceInPlace({ slug: input.slug, itemDir, metadataText, artifacts: input.artifacts });
-        return result;
-    }
-    /** True when an artifact of the input is not in the item with the same text. */
-    async changesAnArtifact(input) {
-        for (const artifact of input.artifacts) {
-            const stored = await fs.readFile(path.join(this.home, input.slug, 'artifacts', artifact.name), 'utf8').catch(() => undefined);
-            if (stored !== artifact.content)
-                return true;
-        }
-        return false;
-    }
-    /**
-     * Updates an item that is there. The artifacts are written to a temp folder first and counted there, so two names
-     * that are one file never reach the item. Then they are placed one by one, metadata.json last. A failure on the
-     * way undoes the steps already taken, newest first. If an undo step fails too, the old copies are not deleted:
-     * they are kept in the store root and the error says where.
-     */
-    async replaceInPlace(o) {
-        // Named after the item, so that validate can tell whose old copies a killed update left behind.
-        const temp = path.join(this.home, `${TEMP_PREFIX}${o.slug}.${randomUUID()}`);
-        const old = path.join(temp, 'old');
-        const dir = path.join(o.itemDir, 'artifacts');
-        const undo = [];
-        let keepTemp = false;
-        try {
-            await this.stageArtifacts(path.join(temp, 'new'), o.artifacts);
-            await fs.mkdir(old);
-            // An artifacts folder this call made is removed again if it is still empty; if not, that is no failure.
-            if ((await fs.mkdir(dir, { recursive: true })) !== undefined)
-                undo.push(() => fs.rmdir(dir).catch(() => undefined));
-            for (const artifact of o.artifacts) {
-                undo.push(await this.placeArtifact({ slug: o.slug, name: artifact.name, from: path.join(temp, 'new', artifact.name), dir, backup: path.join(old, artifact.name) }));
-            }
-            // A name this call reports must be an entry of its own.
-            const entries = new Set(await fs.readdir(dir));
-            const merged = o.artifacts.find((artifact) => !entries.has(artifact.name));
-            if (merged !== undefined)
-                throw new KiError(sameFileMessage(merged.name, o.slug));
-            await this.writeFileAtomic(path.join(o.itemDir, 'metadata.json'), o.metadataText);
-        }
-        catch (error) {
-            const notUndone = [];
-            for (const step of undo.reverse())
-                await step().catch((undoError) => notUndone.push(undoError));
-            if (notUndone.length === 0)
-                throw error;
-            let kept = path.join(this.home, `${KEPT_PREFIX}${o.slug}.${randomUUID().slice(0, 8)}`);
-            await fs.rename(old, kept).catch(() => {
-                // Not even that: the copies stay where they are, and the temp folder is not removed.
-                kept = old;
-                keepTemp = true;
-            });
-            const why = (e) => (e instanceof KiError ? e.message : plainFsReason(e));
-            throw new KiError(`"${o.slug}" may be partly updated. The update failed (${why(error)}), and the old files could not be put back (${why(notUndone[0])}). The old copies are kept in ${kept}. Compare them with the item, then delete that folder.`);
-        }
-        finally {
-            if (!keepTemp)
-                await fs.rm(temp, { recursive: true, force: true });
-        }
+        return write.upsertKnowledgeItem(this.ctx, input);
     }
     /** Sets the approval record of an item. Every other field is kept. The call holds the item's lock. */
     async setApproval(slug, status, by) {
@@ -170,14 +57,14 @@ export class KiService {
             const existing = await read.readMetadata(this.home, slug);
             if (existing === undefined)
                 throw await notFound();
-            await this.assertRealFolder(path.join(this.home, slug), slug);
+            await write.assertRealFolder(this.ctx, path.join(this.home, slug), slug);
             const now = this.ctx.now().toISOString();
             const metadata = { ...existing, approval: { status: approval.status, by: approval.by, timestamp: now }, updatedAt: now };
             // The same rule as an update: never write what validate rejects.
             const problems = validateMetadata(metadata).errors;
             if (problems.length > 0)
                 throw new KiError(refusal({ slug, problems, call: 'approve' }));
-            await this.writeFileAtomic(path.join(this.home, slug, 'metadata.json'), JSON.stringify(metadata, null, 2));
+            await write.writeFileAtomic(this.ctx, path.join(this.home, slug, 'metadata.json'), JSON.stringify(metadata, null, 2));
         });
     }
     /** Checks one item on disk against format v1. */
@@ -302,103 +189,5 @@ export class KiService {
             })));
         }
         return results;
-    }
-    async assertRealFolder(dir, slug) {
-        for (const target of [dir, path.join(dir, 'artifacts')]) {
-            const st = await fs.lstat(target).catch(() => undefined);
-            if (st !== undefined && !st.isDirectory())
-                throw new KiError(`"${slug}" cannot be written: ${path.relative(this.home, target)} is not a regular folder.`);
-        }
-    }
-    /**
-     * Refuses, before anything is written, an artifact that would land on a different existing file of the item (a
-     * name that differs only in letter case or accent form), or on something that is not a regular file. The name key
-     * is asked first, then the file system itself, which knows the pairs the key does not.
-     */
-    async checkArtifactTargets(slug, artifacts) {
-        const dir = path.join(this.home, slug, 'artifacts');
-        const st = await fs.lstat(dir).catch(() => undefined);
-        if (st === undefined || !st.isDirectory())
-            return;
-        const existing = await fs.readdir(dir, { withFileTypes: true });
-        for (const artifact of artifacts) {
-            const twin = existing.find((entry) => entry.name !== artifact.name && this.ctx.nameKey(entry.name) === this.ctx.nameKey(artifact.name));
-            if (twin !== undefined) {
-                throw new KiError(`The artifact name ${quoted(artifact.name)} collides with the existing file ${quoted(twin.name)} of "${slug}". Use that exact name to replace it, or another name.`);
-            }
-            const same = existing.find((entry) => entry.name === artifact.name);
-            if (same !== undefined && !same.isFile()) {
-                throw new KiError(notRegularMessage(artifact.name, slug));
-            }
-            if (same === undefined && (await fs.lstat(path.join(dir, artifact.name)).catch(() => undefined)) !== undefined) {
-                throw new KiError(sameFileMessage(artifact.name, slug));
-            }
-        }
-    }
-    /** Builds a new item in a temp folder and renames it into place. False when the slug was taken meanwhile. */
-    async createWhole(o) {
-        const temp = path.join(this.home, `${TEMP_PREFIX}${randomUUID()}`);
-        try {
-            await this.stageArtifacts(path.join(temp, 'artifacts'), o.artifacts);
-            await fs.writeFile(path.join(temp, 'metadata.json'), o.metadataText);
-            await fs.rename(temp, o.itemDir);
-            return true;
-        }
-        catch (error) {
-            await fs.rm(temp, { recursive: true, force: true });
-            if (await renameLostToExisting(error, o.itemDir))
-                return false;
-            throw error;
-        }
-    }
-    /**
-     * Puts one staged artifact into the item's artifacts folder and returns the step that undoes it. A name that is
-     * not in the folder is placed only if it is free: the disk itself refuses it when a file it treats as the same
-     * (another letter case or accent form) is there, and then so does this call. A name that is in the folder, spelled
-     * the same, is replaced by a rename, and the old file is kept as `backup` for the undo.
-     */
-    async placeArtifact(o) {
-        const target = path.join(o.dir, o.name);
-        if (!(await fs.readdir(o.dir)).includes(o.name)) {
-            await placeIfFree(o.from, target).catch((error) => {
-                throw hasCode(error, 'EEXIST') ? new KiError(sameFileMessage(o.name, o.slug)) : error;
-            });
-            return () => fs.unlink(target);
-        }
-        if (!(await fs.lstat(target)).isFile())
-            throw new KiError(notRegularMessage(o.name, o.slug));
-        await placeIfFree(target, o.backup);
-        try {
-            await fs.rename(o.from, target);
-        }
-        catch (error) {
-            await fs.unlink(o.backup).catch(() => undefined);
-            throw error;
-        }
-        return () => fs.rename(o.backup, target);
-    }
-    /**
-     * Writes the artifacts into a new folder and counts the files there. Fewer files than names means the file system
-     * took two names for one file: nothing is reported as written that is not its own file on disk.
-     */
-    async stageArtifacts(dir, artifacts) {
-        await fs.mkdir(dir, { recursive: true });
-        for (const artifact of artifacts)
-            await fs.writeFile(path.join(dir, artifact.name), artifact.content);
-        if ((await fs.readdir(dir)).length !== artifacts.length) {
-            throw new KiError('Two of the artifact names are the same file on this file system, so nothing was written. Use names that differ more.');
-        }
-    }
-    /** Writes a temp file in the store root, then renames it over `target`. */
-    async writeFileAtomic(target, text) {
-        const temp = path.join(this.home, `${TEMP_PREFIX}${randomUUID()}`);
-        try {
-            await fs.writeFile(temp, text, { flag: 'wx' });
-            await fs.rename(temp, target);
-        }
-        catch (error) {
-            await fs.rm(temp, { force: true });
-            throw error;
-        }
     }
 }

@@ -23,43 +23,10 @@ export declare class KiService {
      * is, known or not, and artifacts the input does not name stay in place. The whole call holds the item's lock.
      */
     upsertKnowledgeItem(input: UpsertKiInput): Promise<KnowledgeItem>;
-    private upsertLocked;
-    /** True when an artifact of the input is not in the item with the same text. */
-    private changesAnArtifact;
-    /**
-     * Updates an item that is there. The artifacts are written to a temp folder first and counted there, so two names
-     * that are one file never reach the item. Then they are placed one by one, metadata.json last. A failure on the
-     * way undoes the steps already taken, newest first. If an undo step fails too, the old copies are not deleted:
-     * they are kept in the store root and the error says where.
-     */
-    private replaceInPlace;
     /** Sets the approval record of an item. Every other field is kept. The call holds the item's lock. */
     setApproval(slug: string, status: ApprovalStatus, by?: string): Promise<void>;
     /** Checks one item on disk against format v1. */
     validateKnowledgeItem(slug: string): Promise<KiValidation>;
     /** Checks every folder in the store, sorted by name. A folder whose name is not a slug is reported, not skipped. */
     validateAll(): Promise<KiValidation[]>;
-    private assertRealFolder;
-    /**
-     * Refuses, before anything is written, an artifact that would land on a different existing file of the item (a
-     * name that differs only in letter case or accent form), or on something that is not a regular file. The name key
-     * is asked first, then the file system itself, which knows the pairs the key does not.
-     */
-    private checkArtifactTargets;
-    /** Builds a new item in a temp folder and renames it into place. False when the slug was taken meanwhile. */
-    private createWhole;
-    /**
-     * Puts one staged artifact into the item's artifacts folder and returns the step that undoes it. A name that is
-     * not in the folder is placed only if it is free: the disk itself refuses it when a file it treats as the same
-     * (another letter case or accent form) is there, and then so does this call. A name that is in the folder, spelled
-     * the same, is replaced by a rename, and the old file is kept as `backup` for the undo.
-     */
-    private placeArtifact;
-    /**
-     * Writes the artifacts into a new folder and counts the files there. Fewer files than names means the file system
-     * took two names for one file: nothing is reported as written that is not its own file on disk.
-     */
-    private stageArtifacts;
-    /** Writes a temp file in the store root, then renames it over `target`. */
-    private writeFileAtomic;
 }
