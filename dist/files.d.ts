@@ -19,7 +19,10 @@ export declare function placeIfFree(source: string, target: string): Promise<voi
 export declare function storeNotAFolder(home: string): Promise<KiError | undefined>;
 /** True when nothing at all is at the store's path. Most users never make a store, so that is a normal state. */
 export declare const storeIsMissing: (home: string) => Promise<boolean>;
-/** The error for a store folder that cannot be made. ENOTDIR on the store's path means a folder above it is not one. */
+/**
+ * The error for a store folder that cannot be made. ENOTDIR from making it means a part of its path is not a folder:
+ * not always a file, as a link to nothing above it gives it too.
+ */
 export declare function storeCannotBeMade(home: string, error: unknown): KiError;
 /** Makes the store folder when it is not there. Throws a `KiError` that says why when it cannot be made. */
 export declare function makeStore(home: string): Promise<void>;

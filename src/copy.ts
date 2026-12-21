@@ -5,7 +5,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { escapeText, plainFsReason } from './text.js';
 import { isValidSlug, resolveKiHome } from './paths.js';
-import { makeStore, renameLostToExisting, storeCannotBeMade } from './files.js';
+import { makeStore, renameLostToExisting, storeCannotBeMade, storeNotAFolder } from './files.js';
 import { KiService } from './store.js';
 import { TEMP_PREFIX } from './types.js';
 
@@ -95,8 +95,9 @@ export async function copyItemsFromRoots(options: CopyOptions): Promise<CopyRepo
   const home = options.home ?? resolveKiHome();
   const service = new KiService({ home });
   const report: CopyReport = { copied: [], incomplete: [], present: [], conflicts: [], skipped: [], missingRoots: [] };
-  const realHome = await realPathToBe(home).catch((error: unknown) => {
-    throw storeCannotBeMade(home, error);
+  const realHome = await realPathToBe(home).catch(async (error: unknown) => {
+    // A file above the store is named as that, as every other call names it.
+    throw (await storeNotAFolder(home)) ?? storeCannotBeMade(home, error);
   });
   const holdsStore = (realPath: string): boolean => realHome === realPath || realHome.startsWith(realPath + path.sep);
   // The first item to copy makes the store. A store that cannot be made stops the run: no item could be copied.

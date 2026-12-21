@@ -43,7 +43,9 @@ export async function storeNotAFolder(home: string): Promise<KiError | undefined
   try {
     await fs.lstat(home);
   } catch (error) {
-    return hasCode(error, 'ENOTDIR') ? partOfPathIsAFile(home) : undefined;
+    // ENOTDIR from lstat: a part of the path above the store is a file (or a link to one). A link to nothing gives ENOENT.
+    if (!hasCode(error, 'ENOTDIR')) return undefined;
+    return storeError(home, 'cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).');
   }
   try {
     if ((await fs.stat(home)).isDirectory()) return undefined;
@@ -59,14 +61,13 @@ export async function storeNotAFolder(home: string): Promise<KiError | undefined
 /** True when nothing at all is at the store's path. Most users never make a store, so that is a normal state. */
 export const storeIsMissing = (home: string): Promise<boolean> => fs.lstat(home).then(() => false, (error: unknown) => hasCode(error, 'ENOENT'));
 
-/** The error for a store path with a file above it, where a folder should be: ENOTDIR on that path. */
-const partOfPathIsAFile = (home: string): KiError =>
-  storeError(home, 'cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).');
-
-/** The error for a store folder that cannot be made. ENOTDIR on the store's path means a folder above it is not one. */
+/**
+ * The error for a store folder that cannot be made. ENOTDIR from making it means a part of its path is not a folder:
+ * not always a file, as a link to nothing above it gives it too.
+ */
 export function storeCannotBeMade(home: string, error: unknown): KiError {
-  if (hasCode(error, 'ENOTDIR')) return partOfPathIsAFile(home);
-  return storeError(home, `cannot be made (${plainFsReason(error)}). Use another store folder (KI_HOME), or fix that path.`);
+  const reason = hasCode(error, 'ENOTDIR') ? 'a part of its path is not a folder' : plainFsReason(error);
+  return storeError(home, `cannot be made (${reason}). Use another store folder (KI_HOME), or fix that path.`);
 }
 
 /** Makes the store folder when it is not there. Throws a `KiError` that says why when it cannot be made. */

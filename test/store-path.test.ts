@@ -73,6 +73,16 @@ describe('a store path that is not a folder', () => {
     assert.equal((await new KiService({ home }).upsertKnowledgeItem({ slug: 'x', summary: 's', artifacts: [] })).slug, 'x');
   });
 
+  it('a link to nothing above it: create says the store cannot be made, does not call it a file, and fixing the link works', async () => {
+    const dir = tempDir('odd');
+    symlinkSync(path.join(dir, 'gone'), path.join(dir, 'link'));
+    const home = path.join(dir, 'link', 'store');
+    const { create } = await everyCall(home);
+    assert.equal(create, `The store folder ${home} cannot be made (a part of its path is not a folder). Use another store folder (KI_HOME), or fix that path.`);
+    mkdirSync(path.join(dir, 'gone'));
+    assert.equal((await new KiService({ home }).upsertKnowledgeItem({ slug: 'x', summary: 's', artifacts: [] })).slug, 'x');
+  });
+
   it('the command line gives the same message, and works with another store folder', () => {
     const dir = tempDir('odd');
     const home = path.join(dir, 'store');
