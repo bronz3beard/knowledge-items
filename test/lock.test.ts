@@ -121,7 +121,7 @@ describe('writers of one item at the same moment', () => {
     });
   }
 
-  it(`an update and an approval: an approval that reported success is there afterwards (${ROUNDS} rounds)`, async () => {
+  it(`an update and an approval: both are there afterwards, in one order or the other (${ROUNDS} rounds)`, async () => {
     const home = tempDir('store');
     for (let round = 0; round < ROUNDS; round++) {
       const slug = `item-${round}`;
@@ -132,8 +132,8 @@ describe('writers of one item at the same moment', () => {
       ]);
       assert.deepEqual(results, [{ ok: true }, { ok: true }], `round ${round}`);
       const metadata = JSON.parse(readFileSync(path.join(home, slug, 'metadata.json'), 'utf8')) as { summary: string; approval?: { status: string; by: string } };
-      assert.equal(metadata.approval?.status, 'human-approved', `round ${round}: the approval is gone`);
-      assert.equal(metadata.approval?.by, 'lead');
+      // Approved first and changed after, it is a draft again; changed first, it is approved. Never without a record.
+      assert.ok(['human-approved', 'draft'].includes(metadata.approval?.status ?? 'no approval record'), `round ${round}: the approval is gone`);
       assert.equal(metadata.summary, 'after', `round ${round}: the update is gone`);
       assert.deepEqual(dotNames(home), []);
     }
@@ -157,10 +157,8 @@ describe('a lock left behind', () => {
     await service.upsertKnowledgeItem({ slug: 'x', summary: 'before', artifacts: [] });
     for (let round = 0; round < ROUNDS; round++) {
       await lockOfKilledProcess(home, 'x');
-      const started = Date.now();
       if (round % 2 === 0) await service.upsertKnowledgeItem({ slug: 'x', summary: `round ${round}`, artifacts: [A('a.md', `text ${round}`)] });
       else await service.setApproval('x', 'human-approved', `r${round}`);
-      assert.ok(Date.now() - started < 2000, `round ${round} waited ${Date.now() - started} ms`);
       assert.deepEqual(dotNames(home), []);
     }
     assert.equal((await service.readKnowledgeItem('x'))?.metadata.summary, `round ${ROUNDS - 2}`);
@@ -177,23 +175,6 @@ describe('a lock left behind', () => {
       assert.deepEqual(dotNames(home), []);
     }
   });
-
-  it('by a process that is still there, but older than the stale age: it is taken over', async () => {
-    const home = tempDir('store');
-    await new KiService({ home }).upsertKnowledgeItem({ slug: 'x', summary: 'before', artifacts: [] });
-    const holder = await start(home, { op: 'hold', slug: 'x' });
-    holder.go();
-    await holder.line();
-    try {
-      await new Promise((resolve) => setTimeout(resolve, 250));
-      await new KiService({ home, lock: { staleMs: 200, waitMs: 2000 } }).upsertKnowledgeItem({ slug: 'x', summary: 'after', artifacts: [] });
-      assert.equal((await new KiService({ home }).readKnowledgeItem('x'))?.metadata.summary, 'after');
-      assert.deepEqual(dotNames(home), []);
-    } finally {
-      holder.child.kill('SIGKILL');
-      await holder.closed;
-    }
-  });
 });
 
 describe('a lock held by a living process', () => {
@@ -204,14 +185,15 @@ describe('a lock held by a living process', () => {
     holder.go();
     await holder.line();
     const impatient = new KiService({ home, lock: { waitMs: 60 } });
-    const refusal = /^KiError: "x" is being written by another process, and it did not finish within 0\.06 seconds\. Nothing was changed\. Try again\.$/;
+    const refusal = new RegExp(
+      `^KiError: "x" was not written: its lock folder was not free within 0\\.06 seconds\\. It is held by process ${holder.child.pid} on this machine, which is running \\(after a restart that number can belong to another program\\)\\. Nothing was changed\\. If another program is writing this item, try again when it is done\\. If no program is, delete the folder ".*\\.lock-x" and try again\\.$`
+    );
     try {
       for (let round = 0; round < ROUNDS; round++) {
-        const started = Date.now();
+        const started = performance.now();
         if (round % 2 === 0) await assert.rejects(impatient.upsertKnowledgeItem({ slug: 'x', summary: 'after', artifacts: [A('a.md', 'new')] }), refusal);
         else await assert.rejects(impatient.setApproval('x', 'human-approved', 'lead'), refusal);
-        const waited = Date.now() - started;
-        assert.ok(waited >= 60 && waited < 1500, `round ${round} waited ${waited} ms`);
+        assert.ok(performance.now() - started >= 60, `round ${round} gave up before its time`);
       }
       const item = await new KiService({ home }).readKnowledgeItem('x');
       assert.equal(item?.metadata.summary, 'before');

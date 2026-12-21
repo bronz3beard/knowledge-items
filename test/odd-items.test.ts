@@ -30,6 +30,31 @@ describe('a reader that stops reading', () => {
   });
 });
 
+describe('an error on standard output', () => {
+  // The handler of the command itself, given the error directly: which code a closed pipe gives is up to the system.
+  const withError = (code: string): { code: number | null; err: string } => {
+    const script = `
+      process.argv.splice(2, 0, 'list');
+      import(${JSON.stringify(BUILT_CLI)});
+      const wait = () => (process.stdout.listenerCount('error') > 0
+        ? process.stdout.emit('error', Object.assign(new Error('write ' + ${JSON.stringify(code)}), { code: ${JSON.stringify(code)} }))
+        : setImmediate(wait));
+      wait();`;
+    const result = spawnSync(process.execPath, ['--input-type=module', '-e', script], { env: childEnv(tempDir('store')), encoding: 'utf8' });
+    return { code: result.status, err: result.stderr };
+  };
+  for (const code of ['EPIPE', 'ENOTCONN', 'ECONNRESET']) {
+    it(`${code}: the reader is gone, so the command ends quietly with 0`, () => {
+      assert.deepEqual(withError(code), { code: 0, err: '' });
+    });
+  }
+  it('any other error is not swallowed', () => {
+    const result = withError('EIO');
+    assert.notEqual(result.code, 0);
+    assert.match(result.err, /write EIO/);
+  });
+});
+
 describe('no permission is not "missing"', () => {
   it('an item folder with mode 000 "cannot be read"', { skip: !canTest }, async () => {
     const home = tempDir('store');

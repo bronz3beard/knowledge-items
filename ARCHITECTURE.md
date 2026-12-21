@@ -50,7 +50,22 @@ flowchart LR
 ```
 
 `metadata.json` needs `summary`, `createdAt` and `updatedAt`. It may hold
-`projectName`, `references`, `tags` and `approval`, and any other field. The
+`projectName`, `references`, `tags` and `approval`, and any other field.
+
+**The project name is an optional tag, worked out, never asked for.** Items
+are shared across all projects: the tag helps to find an item again, a list
+can be filtered by it, and a list without a filter shows every item. What
+holds for one project only belongs in that project's `AGENTS.md`, not in an
+item. The tag is the `name` in the
+nearest `package.json` that has one, going up from a folder, else the name
+of that folder. The folder is the first one the MCP client names (its
+"roots"), else the folder the server runs in; for the command line it is
+the folder the command runs in, unless a person types `--project`. The MCP
+tool takes no project name, and one that a caller sends anyway is not used.
+A caller of the library passes `projectName` itself (`deriveProjectName` is
+exported for it). The name is written only when the item has none yet: a
+new item, or an older one without. An update from another project's folder
+keeps the tag the item has; only a typed `--project` replaces it. The
 full rules are in [`spec/format-v1.md`](./spec/format-v1.md), with a JSON
 Schema beside it.
 
@@ -110,196 +125,110 @@ passes over dot names.
 
 - **Taking it.** The writer makes a temp folder that holds one file,
   `owner.json` (process id, machine name, time taken, a random token), and
-  renames it to `.lock-<slug>`. The time in that file is for people; nothing
-  is decided by it. A rename onto a folder that holds something
+  renames it to `.lock-<slug>`. A rename onto a folder that holds something
   fails on every file system, local or networked, so exactly one process gets
-  the name, and a lock this package made always says whose it is. A plain
-  `mkdir` would be as atomic, but would leave a moment with a lock and no
-  owner.
+  the name, and a lock this package made always says whose it is. The time in
+  that file is for people; nothing is decided by it.
 - **Waiting.** A writer that finds the lock taken tries again every 20 to 40
-  milliseconds, for 10 seconds at most. Then the call fails: `"<slug>" is
-  being written by another process, and it did not finish within 10 seconds.
-  Nothing was changed. Try again.` The wait is measured with a clock that
-  does not step when the machine's time is set.
-- **A lock that cannot be read.** If the owner file is there but cannot be
-  read (no permission, an I/O error), nobody can say whose the lock is or if
-  it is held. It is not judged and never deleted. (If a lock without an owner
-  turns unreadable in the very moment a clearer moves it, the clearer moves
-  it back.) The writer looks again until
-  its wait ends, then fails: `The store holds ".lock-<slug>", and it could not
-  be read (permission denied). Nothing was changed. If no write is going on,
-  remove it, then try again.` Such a lock stays until a person removes it or
-  makes it readable.
+  milliseconds, for 10 seconds at most, measured with a clock that does not
+  step when the machine's time is set. Then the call fails (see "A lock that
+  was left behind").
 - **Giving it back.** Always, also when the call fails or its undo fails. The
   holder checks that the lock is still its own, renames it to a temp name,
-  checks what it moved, and deletes it. If the lock is not its own any more
-  (see the windows below), the write that is already done does not fail: the
-  process writes one line to stderr, `knowledge-items: the lock of "<slug>"
-  could not be given back when its write ended: it was no longer held by this
-  process, or it could not be read, or it could not be removed. Another
-  process may have written the item at the same time.` A lock the holder
-  could not read or remove stays in the store.
+  checks what it moved, and deletes it. If that does not work, the write that
+  is already done does not fail: the process writes one line to stderr,
+  `knowledge-items: the lock of "<slug>" could not be given back when its
+  write ended: it was no longer held by this process, or it could not be
+  read, or it could not be removed. Another process may have written the item
+  at the same time.` A lock the holder could not read or remove stays in the
+  store.
 - **Not a folder.** If `.lock-<slug>` is a link or a plain file, this package
   did not make it. It is never read, followed, moved or deleted, and every
-  write of that item fails at once with a message that names the entry and
-  says to remove it. Moving it aside would also be safe for a link (a rename
-  moves the link, not what it points to), but would hide something a person or
-  another program put there on purpose.
+  write of that item fails at once with a message that gives its full path
+  and says to remove it.
 
 ### A lock that was left behind
 
-A process that is killed leaves its lock. A lock counts as left behind when:
+A process that is killed leaves its lock. This package removes a lock it
+does not hold in **one case only**: the owner file can be read, it names this
+machine, and that process is gone (checked by process id). The next writer
+then removes the lock and goes on.
 
-- the process that took it is gone (same machine name, checked by process
-  id); or
-- its folder is more than 30 seconds old by the clock of the file system the
-  store is on; or
-- it has no owner file, or the file does not hold an owner (not JSON, a field
-  missing, or not a plain file: a link, a pipe, a socket, a folder), and the
-  same folder has stayed like that for one second. The owner file is opened without
-  following a link and without waiting on a pipe, and at most 4 KB of it are
-  read. A lock
-  made by this package always has its owner from the first moment, so such a
-  folder was made or changed by a person or another program.
+Every other lock stays where it is, however old: one from another machine,
+one with no owner file or with one that is not an owner (not JSON, a field
+missing, a process id that is not a positive whole number, a link, a pipe,
+a socket, a folder), one whose owner file cannot be
+read, and one whose process id is in use on this machine. A writer waits its
+10 seconds, then fails with a message that says what it saw and names the
+folder to delete:
 
-**Age is asked of one clock only.** The waiting writer makes one temp folder
-in the store root, reads the time the file system gave it, removes it, and
-counts on from there with a clock that does not step. It compares that with
-the lock folder's own times (the later of its birth time and its modified
-time). The clock of the waiting process and the time in `owner.json` play no
-part, so two machines whose clocks differ, by seconds or by hours, do not
-clear each other's live locks. Before a lock is called old the file system
-is asked a second time, and the lock must be old by both readings, so a
-clock that was set back in between does not make a new lock old. A write
-that finds the lock free makes no such folder. A writer that waits makes one
-when it meets a lock whose process it cannot show to be gone, one more
-before it calls a lock old, and likewise when it finds a clearing right
-that another process made (also beside a dead-process lock).
+```
+"<slug>" was not written: its lock folder was not free within 10 seconds.
+It has no owner file this package can use, so nobody can tell whose it is.
+Nothing was changed. If another program is writing this item, try again when
+it is done. If no program is, delete the folder "<store>/.lock-<slug>" and
+try again.
+```
 
-**A time that cannot be trusted never makes a lock stale.** A file system
-that gives no birth time (0) gives no age: such a lock is cleared only when
-its process is gone on the same machine, and otherwise stays until a person
-deletes it. Where Node cannot ask for the real birth time (Linux with an old
-kernel or with `statx` blocked) it gives the time of the last change to the
-folder instead, which every rename moves. The age of a lock then counts from
-the moment it was renamed into place, or from a later change to it; it never
-looks older than it is. That time is used for the age only, not to tell one
-lock from another. A lock whose times lie in the future of the file system
-is not old either.
+The command line prints it on stderr; the MCP server returns it as the
+tool's error. There is no age after which a lock counts as stale, and no
+clock decides whether a lock is left behind, so clocks that differ or jump
+cannot clear a live lock.
 
-From another machine only the 30 seconds count, so calls for that item fail
-with the "is being written" message until they have passed.
+The owner file is opened without following a link and without waiting on a
+pipe, and at most 4 KB of it are read.
 
-Looking at a lock and then removing it are two file calls, and a plain file
-system has no way to make them one. Between the two, the lock that was looked
-at may be given back and a new one taken under the same name. So clearing
-follows four rules:
-
-1. **A lock is known by what cannot repeat:** the inode of its folder and
-   the token in its owner file. A folder without an owner is known by its
-   inode and modified time, and one that cannot be read never has the same
-   id as one that could. A lock that is gone, or that changed while it was
-   read, is never "stale": the writer just tries again.
-2. **One process may clear one lock.** The right is a folder in the store
-   root, `.clear-<slug>.<lock id>.1`, which only one process can make. It is
-   made beside the lock, never inside it, and is removed when the clearing is
-   over. If its maker died, the right is 30 seconds old at some point (by the
-   file system's clock, as above); then, and only then, one process can make
-   `.2`, and so on. Only names that end in a plain number from 1 to
-   999999999, written without a leading zero, are rights; any other
-   `.clear-...` name is ignored.
-3. **Look again, then move.** With the right in hand, the writer looks at the
-   lock again. Only if it is the same lock does it rename it to a temp name.
-4. **Delete only what was proved.** The moved folder is looked at once more.
-   If it is the stale lock, it is deleted. If it is any other lock, or it
-   cannot be read, or the delete fails, it is renamed back and the lock is
-   not taken.
-
-After a clearing the writer takes the lock the normal way, in line with
-everyone else.
-
-For a lock whose process is dead, nothing but the one holder of the right
-ever removes that lock, so the name cannot change between rule 3 and the
-rename. What is left open is listed under "The windows that remain".
+**Two writers that find the same dead lock.** Looking at a lock and moving
+it away are two file calls. If both writers did that, the second could move
+the new lock the first has just taken. So one thing is kept from the earlier
+design, in its smallest form: before it removes a dead process's lock, a
+writer makes the empty folder `.clear-<slug>` in the store root. Only one
+process can make it. That writer looks at the lock again, removes it only if
+it is still the same one (same folder, same token), checks what it moved
+before it deletes it, and removes `.clear-<slug>`. The other writer finds
+the folder taken, does nothing, and tries again a moment later. After a
+clearing every writer takes the lock the normal way.
 
 ### What a crash leaves
 
-- `.lock-<slug>`: cleared by the next writer, as above.
-- `.clear-<slug>...`: an empty folder, the right to clear one lock. A clearer
-  killed just after it made its right blocks writes of that item until the
-  right is 30 seconds old: they fail with the "is being written" message.
-  Deleting the folder frees the item at once. A clearer killed just after it
-  deleted the lock leaves its right for good, one empty folder per such
-  crash, because no later lock has the same id. It is safe to delete.
-- `.tmp-<id>`: half of a new item, one file on its way, the folder a waiting
-  writer made to read the file system's clock, or a lock that was being
-  removed (it then holds an `owner.json`). Ignored by every reader, safe to
-  delete when no write is going on.
+- `.lock-<slug>`: removed by the next writer if its process ran on this
+  machine and is gone; otherwise it stays until a person deletes it, and
+  writes of that item fail with the message above.
+- `.clear-<slug>`: an empty folder, left only when a writer is killed in the
+  moment it removes a dead process's lock. While it is there, this package
+  removes no lock of that item by itself: a write that meets a dead lock
+  fails and names both folders to delete, and `validate` warns about the
+  folder by name. It is safe to delete when no write is going on.
+- `.tmp-<id>`: half of a new item, one file on its way, or a lock that was
+  being removed (it then holds an `owner.json`). Ignored by every reader,
+  safe to delete when no write is going on.
 - `.tmp-<slug>.<id>`: the temp folder of an update. If its `old/` folder holds
   files, the update was killed after it had replaced those artifacts, and
   these are **the only copies of their old text**. The item then has some new
   artifacts beside the old `metadata.json`. `validate` reports the folder by
   name: as an error when nobody seems to hold the item's lock, and as a
   warning ("an update of this item is going on, or was stopped in the
-  middle") while somebody seems to. `validate` writes nothing, so it does not
-  ask the file system's clock: for it a lock seems held unless its process
-  was on this machine and is gone, or it has no owner. A lock that cannot be
-  read seems held too. A
-  lock left by another machine, or one whose process id belongs to another
-  process after a restart, therefore gives the warning until the next write
-  of the item has cleared it. A `.tmp-<slug>.<id>` name, or its `old`
-  entry, that is a link is passed over without a word: `validate` checks
-  each of them before it reads (see "Limits" for a link swapped in between
-  the check and the read). Nothing removes the
-  folder: a person compares the copies with the item and deletes it.
+  middle") while somebody seems to. For `validate` a lock seems held unless
+  its process was on this machine and is gone, or it has no owner; a lock
+  that cannot be read seems held too. A `.tmp-<slug>.<id>` name, or its
+  `old` entry, that is a link is passed over without a word (see "Limits"
+  for a link swapped in between the check and the read). Nothing removes
+  the folder: a person compares the copies with the item and deletes it.
 
 ### The windows that remain
 
-Each needs a process to stand still for more than 30 seconds while it holds a
-lock or a right, a clock of the file system to jump, or a process id to be
-reused or not to be seen.
-
-- A writer that holds the lock for more than 30 seconds (a stopped process, a
-  very slow disk) loses it to the next writer, and the two can then write the
-  same item at once. When the first one ends it prints the stderr line above.
-- That same slow holder gives its lock back in two steps (check, then
-  rename). If the lock is cleared and a new one taken between them, it moves
-  the new lock, sees that it is not its own, and renames it back. If a third
-  writer took the free name in that moment, the rename back fails: the moved
-  folder stays as a `.tmp-<id>` entry, the writer it belonged to goes on
-  without a lock, and prints the stderr line when it ends. The same can
-  happen to a clearer when the old lock it judged is given back by its
-  still-living holder between rule 3 and the rename.
-- A process that got the right to clear and then stands still for more than
-  30 seconds lets a second process get the next right. Both can then try to
-  move the lock; rule 4 keeps either from deleting a lock that is not the
-  stale one, with the same "rename back fails" case as above.
-- **Clocks.** The clocks of the processes do not matter. What matters is the
-  one clock that stamps the store's folders: the machine's own for a local
-  disk, the server's for most network shares. If that clock is set forward by
-  more than 30 seconds while a lock is held, a writer that starts waiting
-  after the jump takes the live lock for an old one and clears it. A writer
-  that was already waiting is not fooled by the jump itself. If the clock is
-  set back, the jump itself clears no live lock either, also not for a
-  writer that was already waiting, because a lock must be old by a fresh
-  reading too; a lock that was left behind is cleared that much later. But
-  a lock taken while the clock was set back carries that early time: when
-  the clock is set right again while that lock is held, every writer that
-  read the clock before it was set back, or that starts after it is set
-  right, takes it for old and clears it. On a
-  share where each machine stamps new folders with its
-  own clock, machines whose clocks are more than 30 seconds apart are in the
-  same position as before a jump; keep their clocks in step, or do not write
-  one store from them.
-- A process id can be given to a new process. A lock of a dead process then
-  looks alive to writers until it is 30 seconds old, and to `validate` until
-  a write has cleared it (see the warning under "What a crash leaves").
-- "Same machine" means the same machine name. Containers that share a name
-  and a volume but not a process table see each other's live processes as
-  gone, and clear each other's live locks. Give each its own name, or do not
-  write one store from them.
-- A lock that cannot be read is never cleared by this package (see "A lock
-  that cannot be read"). Writes of that item fail until a person removes it.
+- **A process id can be given to a new process.** After a restart, or on a
+  machine that has run for long, the id in a dead process's lock can belong
+  to another program. The lock then looks held: it is not removed, writes of
+  that item fail with the message that names the folder, and a person
+  deletes it. This is the price of never guessing by age.
+- **"This machine" means the same machine name.** Containers that share a
+  name and a volume but not a process table see each other's live processes
+  as gone, and remove each other's live locks. Give each its own name, or do
+  not write one store from them.
+- A person who deletes a lock folder while its writer is still at work lets a
+  second writer in. The message says to delete it only if no program is
+  writing.
 - The lock is between users of this package. A program that writes the store's
   files by other means is not held back by it.
 - The copy from other folders takes no lock. It only adds items that are not
@@ -309,9 +238,10 @@ reused or not to be seen.
 ## Limits
 
 - **Approval is not protected.** Any caller can set `human-approved`,
-  including an agent through the MCP tool; nothing checks who calls. An update
-  keeps the approval record, so an approved item stays approved when its
-  summary or artifacts change. A caller that needs more must add it itself.
+  including an agent through the MCP tool; nothing checks who calls. A
+  change to the summary or to an artifact of an approved item makes it a
+  draft again; saving the same text again keeps the approval. A caller that
+  needs more must add it itself.
 - The MCP server refuses a summary over 2,000 characters and an artifact over
   256 KB with a plain error. Its transport gives up on a request line over
   10 MB; the server then writes one line to stderr and exits with code 1.
@@ -361,13 +291,9 @@ reused or not to be seen.
 - Windows has no "do not follow links" flag for opening a file, so the guard
   on the lock's owner file does not apply there.
 - On macOS, a mount that answers "operation not supported" when a regular
-  owner file is opened would make every lock look ownerless. This is not
-  tested on network or FUSE mounts.
-- A folder without an owner is known by its inode and its modified time. A
-  file system that gives a new folder the inode of one just deleted, with
-  the same modified time as the id records it (whole milliseconds where the
-  disk keeps them), could make two such folders look the same.
-  This cannot reach a lock made by this package, which always has a token.
+  owner file is opened would make every lock look as if it had no owner, so
+  no lock of a dead process would be removed. This is not tested on network
+  or FUSE mounts.
 
 ## What it deliberately does not do
 

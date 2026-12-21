@@ -16,10 +16,15 @@ First release.
   Two names that a file system treats as one file are refused, also between
   writers at the same moment. An update that fails on the way is undone.
 - Every write goes to a temp name and is renamed into place.
-- One writer per item: create, update and approve hold the item's lock, wait
-  up to 10 seconds for it, and clear a lock left by a stopped process. The
-  age of a lock is read from the file system's clock only, and a lock that
-  cannot be read is never cleared.
+- One writer per item: create, update and approve hold the item's lock and
+  wait up to 10 seconds for it. A lock left by a process of this machine
+  that is gone is removed. Any other leftover lock makes the write fail with
+  a message that names the folder to delete.
+- Items are shared across all projects. The project name of an item is an
+  optional tag, worked out from the folder: the `name` in
+  the nearest `package.json`, else the folder's name. The MCP tool takes none.
+- A change to the summary or to an artifact of an approved item makes it a
+  draft again.
 - `copyItemsFromRoots`: copies items from folders the caller names into the
   store, without overwriting anything.
 - A command line: `knowledge-items list | read | create | approve | validate`,

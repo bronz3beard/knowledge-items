@@ -10,7 +10,7 @@ import { constants as fsConstants, type Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { LOCK_PREFIX, LOCK_WAIT_MS, LockBlocked, LockBusy, LockUnreadable, acquireLock, lockIsHeld, type LockOptions } from './lock.js';
+import { CLEAR_PREFIX, LOCK_PREFIX, LOCK_WAIT_MS, LockBlocked, LockBusy, acquireLock, lockIsHeld, type LockHolder, type LockOptions } from './lock.js';
 import { escapeText, plainFsReason, quoted } from './text.js';
 
 /** A slug is the item's folder name. */
@@ -43,7 +43,7 @@ export interface KiMetadata {
   updatedAt: string;
   /** Where the knowledge came from: conversation ids or URLs. */
   references?: string[];
-  /** The project the item belongs to. */
+  /** An optional tag: the project the item was written in. It never hides the item. */
   projectName?: string;
   tags?: string[];
   approval?: KiApproval;
@@ -65,7 +65,10 @@ export interface UpsertKiInput {
   slug: string;
   summary: string;
   artifacts: KiArtifact[];
+  /** Written as given: it replaces the project the item has. */
   projectName?: string;
+  /** Written only when the item has no project yet (a new item, or an older one without). */
+  defaultProjectName?: string;
   references?: string[];
   tags?: string[];
   approval?: KiApproval;
@@ -93,7 +96,7 @@ export interface KiServiceOptions {
   home?: string;
   /** The clock, for tests. */
   now?: () => Date;
-  /** How long a write waits for the item's lock, and when a lock counts as left behind. For tests and slow disks. */
+  /** How long a write waits for the item's lock. For tests and slow disks. */
   lock?: LockOptions;
   /** The key that tells two artifact names are one file, for tests. */
   artifactNameKey?: (name: string) => string;
@@ -102,6 +105,24 @@ export interface KiServiceOptions {
 /** An error whose message is meant to be shown to the caller as it is. */
 export class KiError extends Error {
   override name = 'KiError';
+}
+
+/** What the last look at a lock that was not free showed, for the refusal. */
+function heldBy(holder: LockHolder): string {
+  switch (holder.kind) {
+    case 'this machine':
+      return `It is held by process ${holder.pid} on this machine, which is running (after a restart that number can belong to another program).`;
+    case 'gone':
+      return `It was left by process ${holder.pid} on this machine, which is gone, but it could not be removed.`;
+    case 'another machine':
+      return `It was made on another machine (${quoted(holder.host)}), and from here nobody can tell if its process is still running.`;
+    case 'no owner':
+      return 'It has no owner file this package can use, so nobody can tell whose it is.';
+    case 'unreadable':
+      return `Its owner file could not be read (${plainFsReason(holder)}).`;
+    default:
+      return 'Other writers kept taking it.';
+  }
 }
 
 /** The store folder: `KI_HOME` when set, else `.knowledge-items` in the home folder. */
@@ -244,6 +265,7 @@ function checkInput(input: UpsertKiInput, key: (name: string) => string): void {
     seen.set(key(artifact.name), artifact.name);
   }
   if (input.projectName !== undefined && typeof input.projectName !== 'string') throw new KiError('projectName must be a string.');
+  if (input.defaultProjectName !== undefined && typeof input.defaultProjectName !== 'string') throw new KiError('defaultProjectName must be a string.');
   if (input.references !== undefined && !isStringList(input.references)) throw new KiError('references must be a list of strings.');
   if (input.tags !== undefined && !isStringList(input.tags)) throw new KiError('tags must be a list of strings.');
 }
@@ -261,7 +283,7 @@ export function validateMetadata(value: unknown): MetadataCheck {
   else if (!isIsoTime(value.createdAt)) warnings.push('createdAt is not an ISO 8601 date and time: it is kept as it is');
   if (value.updatedAt === undefined) errors.push('updatedAt is missing');
   else if (!isIsoTime(value.updatedAt)) errors.push('updatedAt must be a date and time in ISO 8601 form');
-  if (value.projectName === undefined) warnings.push('projectName is missing: a reader that filters by project will not see this item');
+  if (value.projectName === undefined) warnings.push('projectName is not set: it is an optional tag, but a list filtered by project does not show this item and a strict reader may pass over it. Saving the item again from a project folder sets it');
   else if (typeof value.projectName !== 'string') errors.push('projectName must be a string');
   for (const field of ['references', 'tags'] as const) {
     if (value[field] !== undefined && !isStringList(value[field])) errors.push(`${field} must be a list of strings`);
@@ -349,9 +371,15 @@ export class KiService {
       updatedAt: now,
     };
     if (input.projectName !== undefined) metadata.projectName = input.projectName;
+    // A project the item already has is kept.
+    else if (metadata.projectName === undefined && input.defaultProjectName !== undefined) metadata.projectName = input.defaultProjectName;
     if (input.references !== undefined) metadata.references = input.references;
     if (input.tags !== undefined) metadata.tags = input.tags;
     if (approval !== undefined) metadata.approval = approval;
+    // An approval is for the text that was approved: a change to the summary or to an artifact makes it a draft again.
+    else if (isRecord(existing?.approval) && existing.approval.status === 'human-approved' && (existing.summary !== input.summary || (await this.changesAnArtifact(input)))) {
+      metadata.approval = { status: 'draft', timestamp: now };
+    }
     // Never write what validate rejects: a broken field this update does not replace stops it.
     const problems = validateMetadata(metadata).errors;
     if (problems.length > 0) throw new KiError(refusal({ slug: input.slug, problems, call: 'update' }));
@@ -366,6 +394,15 @@ export class KiService {
     await this.assertRealFolder(itemDir, input.slug);
     await this.replaceInPlace({ slug: input.slug, itemDir, metadataText, artifacts: input.artifacts });
     return result;
+  }
+
+  /** True when an artifact of the input is not in the item with the same text. */
+  private async changesAnArtifact(input: UpsertKiInput): Promise<boolean> {
+    for (const artifact of input.artifacts) {
+      const stored = await fs.readFile(path.join(this.home, input.slug, 'artifacts', artifact.name), 'utf8').catch(() => undefined);
+      if (stored !== artifact.content) return true;
+    }
+    return false;
   }
 
   /**
@@ -419,15 +456,18 @@ export class KiService {
     const release = await acquireLock({ home: this.home, slug, ...this.lock }).catch((error: unknown) => {
       // A link or a file at the lock's name is not ours: it is not read, followed, moved or deleted.
       if (error instanceof LockBlocked) {
-        throw new KiError(`The store holds "${LOCK_PREFIX}${slug}", which is not a folder made by this package: it is a link or a file. Nothing was changed. Remove it, then try again.`);
-      }
-      if (error instanceof LockUnreadable) {
-        throw new KiError(`The store holds "${LOCK_PREFIX}${slug}", and it could not be read (${plainFsReason(error)}). Nothing was changed. If no write is going on, remove it, then try again.`);
+        throw new KiError(`"${escapeText(path.join(this.home, `${LOCK_PREFIX}${slug}`))}" is not a folder made by this package: it is a link or a file. Nothing was changed. Remove it, then try again.`);
       }
       // The store folder itself cannot be used. The file system's own error names the whole path; this does not.
       if (typeof (error as NodeJS.ErrnoException | null)?.code === 'string') throw new KiError(`The store folder cannot be written (${plainFsReason(error)}). Nothing was changed.`);
       if (!(error instanceof LockBusy)) throw error;
-      throw new KiError(`"${slug}" is being written by another process, and it did not finish within ${waitMs / 1000} seconds. Nothing was changed. Try again.`);
+      // This package deletes only the lock of a process that ran on this machine and is gone. Any other is for a person.
+      const folder = (prefix: string): string => `"${escapeText(path.join(this.home, `${prefix}${slug}`))}"`;
+      const toDelete = error.holder.kind === 'gone' ? `${folder(LOCK_PREFIX)}, and the folder ${folder(CLEAR_PREFIX)} if it is there,` : folder(LOCK_PREFIX);
+      throw new KiError(
+        `"${slug}" was not written: its lock folder was not free within ${waitMs / 1000} seconds. ${heldBy(error.holder)} Nothing was changed. ` +
+          `If another program is writing this item, try again when it is done. If no program is, delete the folder ${toDelete} and try again.`
+      );
     });
     try {
       return await work();
@@ -469,6 +509,9 @@ export class KiService {
     const inStore = (await fs.readdir(this.home)).sort();
     for (const name of inStore.filter((entry) => entry.startsWith(`${KEPT_PREFIX}${slug}.`))) {
       errors.push(`an update failed half-way and the item may be partly updated: the old copies are in ${name} in the store folder. Compare them with the item, then delete that folder`);
+    }
+    if (inStore.includes(`${CLEAR_PREFIX}${slug}`)) {
+      warnings.push(`the folder ${CLEAR_PREFIX}${slug} is in the store folder: while it is there, a lock left by a stopped program is not removed by itself. Delete it when no program is writing this item`);
     }
     // The temp folder of an update holds the old files it has replaced so far. With no writer at work it was left
     // by an update that was killed, and those are the only old copies.

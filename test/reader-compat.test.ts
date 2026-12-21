@@ -153,11 +153,13 @@ describe('a strict outside reader', () => {
     await service.upsertKnowledgeItem({ slug: 'other', summary: 'Other project', projectName: 'another-project', artifacts: [] });
     await service.upsertKnowledgeItem({ slug: 'no-project', summary: 'No project', artifacts: [] });
 
-    // The owner's decision arrives from another writer, then this library approves and updates the item.
+    // The owner's decision arrives from another writer, then this library updates and approves the item.
     const metadataPath = path.join(home, 'kept', 'metadata.json');
     const decision = { answer: 'Go ahead', by: 'owner', on: '2026-02-03' };
     writeFileSync(metadataPath, JSON.stringify({ ...JSON.parse(readFileSync(metadataPath, 'utf8')), decision }, null, 2));
+    await service.upsertKnowledgeItem({ slug: 'kept', summary: 'A decision, revised', artifacts: [{ name: 'notes.md', content: 'v2' }] });
     await service.setApproval('kept', 'human-approved', 'project-lead');
+    // Saved again with the same text, it stays approved.
     await service.upsertKnowledgeItem({ slug: 'kept', summary: 'A decision, revised', artifacts: [{ name: 'notes.md', content: 'v2' }] });
 
     for (const name of readdirSync(home)) {

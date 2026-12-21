@@ -2,17 +2,17 @@
 // there. Also: things at the lock's name that are not a lock of this package.
 import assert from 'node:assert/strict';
 import { AsyncLocalStorage } from 'node:async_hooks';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import fs, { existsSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, it } from 'node:test';
-import { changeTimesOnDisk, snapshot, tempDir } from './helpers.js';
+import { snapshot, tempDir } from './helpers.js';
 import { KiService } from '../src/index.js';
 import { LockBusy, acquireLock } from '../src/lock.js';
 
-type Kind = 'read the owner' | 'make a marker' | 'move the lock away' | 'rename onto the lock';
+type Kind = 'read the owner' | 'make the clearing folder' | 'move the lock away' | 'rename onto the lock';
 const caller = new AsyncLocalStorage<string>();
 let atPause: ((kind: Kind) => Promise<void>) | undefined;
 const real = { open: fs.promises.open, rename: fs.promises.rename, mkdir: fs.promises.mkdir };
@@ -29,7 +29,7 @@ fs.promises.open = (async (file: never, ...rest: never[]) => {
   return real.open(file, ...rest);
 }) as typeof fs.promises.open;
 fs.promises.mkdir = (async (dir: never, ...rest: never[]) => {
-  if (path.basename(String(dir)) === 'clearing' || path.basename(String(dir)).startsWith('.clear-')) await pause('make a marker');
+  if (path.basename(String(dir)).startsWith('.clear-')) await pause('make the clearing folder');
   return real.mkdir(dir, ...rest);
 }) as typeof fs.promises.mkdir;
 fs.promises.rename = async (from, to) => {
@@ -71,7 +71,7 @@ const tokenOnDisk = (home: string): string | undefined => {
 };
 
 /** Takes the lock as `who`. Fails the test when someone else is inside at that moment. */
-async function take(home: string, who: string, options: { waitMs?: number; staleMs?: number } = {}): Promise<Held> {
+async function take(home: string, who: string, options: { waitMs?: number } = {}): Promise<Held> {
   const release = await acquireLock({ home, slug: 'x', waitMs: 5000, ...options });
   inside.push(who);
   assert.deepEqual(inside, [who], `${inside.join(' and ')} hold the lock together`);
@@ -86,7 +86,7 @@ async function take(home: string, who: string, options: { waitMs?: number; stale
 }
 
 /** B tries for the lock and gives it back at once. The result says how it went. */
-const bTries = (home: string, options: { waitMs: number; staleMs?: number }): Promise<'took it' | 'busy'> =>
+const bTries = (home: string, options: { waitMs: number }): Promise<'took it' | 'busy'> =>
   caller.run('B', () =>
     take(home, 'B', options).then(
       async (held) => {
@@ -105,10 +105,10 @@ function plantLock(home: string, owner: Record<string, unknown> | string | undef
   mkdirSync(lockOf(home), { recursive: true });
   if (owner !== undefined) writeFileSync(path.join(lockOf(home), 'owner.json'), typeof owner === 'string' ? owner : JSON.stringify(owner));
 }
-const deadPid = (): number => Number(execFileSync(process.execPath, ['-e', 'console.log(process.pid)'], { encoding: 'utf8' }));
+/** The id of a process that has ended. Taken from the child itself, not from what it prints. */
+const deadPid = (): number => spawnSync(process.execPath, ['-e', '']).pid;
 /** The id of a lock the tests plant by hand. Built from parts, so that it does not look like a secret to the publish scan. */
 const PLANTED = ['11111111', '2222', '4333', '8444', '555555555555'].join('-');
-const PATH_LIKE = ['..', '..', 'outside'].join('/');
 const owner = (over: Record<string, unknown> = {}): Record<string, unknown> => ({ token: PLANTED, pid: process.pid, host: os.hostname(), at: new Date().toISOString(), ...over });
 
 describe('the lock changes hands while another caller is in the middle of looking at it', () => {
@@ -138,11 +138,11 @@ describe('the lock changes hands while another caller is in the middle of lookin
       await (holder as Held).release();
     }
     assert.ok(seenKinds.has('read the owner'));
-    assert.deepEqual(readdirSync(home), [], 'a lock nobody holds, or a marker, was left');
+    assert.deepEqual(readdirSync(home), [], 'a lock nobody holds, or a clearing folder, was left');
     assert.deepEqual(warnings, []);
   });
 
-  it('released just before B reads its owner: B does not take a lock that is gone for a stale one', async () => {
+  it('released just before B reads its owner: B does not take a lock that is gone for one that was left behind', async () => {
     const home = tempDir('store');
     const a = await take(home, 'A');
     let c: Held | undefined;
@@ -166,7 +166,7 @@ describe('the lock changes hands while another caller is in the middle of lookin
   });
 });
 
-describe('a lock that was left behind is cleared by one caller at a time', () => {
+describe('the lock of a dead process is removed by one caller at a time', () => {
   it('B is stopped just before it moves the lock away; C cannot clear it meanwhile; both get the lock, one after the other', async () => {
     const home = tempDir('store');
     plantLock(home, owner({ pid: deadPid() }));
@@ -176,22 +176,18 @@ describe('a lock that was left behind is cleared by one caller at a time', () =>
       c = take(home, 'C', { waitMs: 3000 }).then((held) => held.release());
       // C has every chance to clear the lock itself while B is stopped. It must not.
       await new Promise((resolve) => setTimeout(resolve, 150));
-      assert.equal(tokenOnDisk(home), PLANTED, 'the stale lock was cleared by a second caller');
+      assert.equal(tokenOnDisk(home), PLANTED, 'the dead process\'s lock was removed by a second caller');
     };
     const b = bTries(home, { waitMs: 3000 });
     assert.equal(await b, 'took it');
     await c;
     assert.ok(c !== undefined, 'B was stopped where the test expected');
-    assert.deepEqual(readdirSync(home), [], 'no lock and no marker left');
+    assert.deepEqual(readdirSync(home), [], 'no lock and no clearing folder left');
   });
 
-  it('an old lock is given back by its holder, and a new holder takes it, just before B moves it away: the new lock goes back', async () => {
+  it('the lock of a dead process is deleted by hand, and a new holder takes the name, just before B moves it away: the new lock goes back', async () => {
     const home = tempDir('store');
-    plantLock(home, owner());
-    changeTimesOnDisk(lockOf(home), (st) => {
-      st.birthtimeMs -= 600_000;
-      st.mtimeMs -= 600_000;
-    });
+    plantLock(home, owner({ pid: deadPid() }));
     let c: Held | undefined;
     atPause = async (kind) => {
       if (kind !== 'move the lock away' || c !== undefined) return;
@@ -215,26 +211,6 @@ describe('what counts as left behind', () => {
     await assert.rejects(take(home, 'A', { waitMs: 200 }), LockBusy);
     assert.equal(tokenOnDisk(home), PLANTED);
   });
-
-  for (const [label, content] of [
-    ['no owner file', undefined],
-    ['an owner file that is not JSON', '{'],
-    ['an owner whose token is a path', JSON.stringify(owner({ token: PATH_LIKE, pid: 1 }))],
-  ] as const) {
-    it(`${label}: only after it has stayed like that for a second`, async () => {
-      const outside = tempDir('outside');
-      const home = path.join(outside, 'deep', 'store');
-      mkdirSync(home, { recursive: true });
-      plantLock(home, content);
-      await assert.rejects(take(home, 'early', { waitMs: 500 }), LockBusy, 'it was cleared before the second was over');
-      const started = Date.now();
-      await (await take(home, 'A', { waitMs: 6000 })).release();
-      assert.ok(Date.now() - started < 2500);
-      assert.deepEqual(readdirSync(home), []);
-      assert.deepEqual(readdirSync(outside), ['deep'], 'nothing was made outside the store');
-      assert.deepEqual(readdirSync(path.join(outside, 'deep')), ['store']);
-    });
-  }
 });
 
 describe('a holder whose lock is gone when it is done', () => {
@@ -266,17 +242,19 @@ describe('something at the name of the lock that is not a folder', () => {
       const home = tempDir('store');
       const outside = tempDir('outside');
       writeFileSync(path.join(outside, 'precious.txt'), 'keep');
-      const service = new KiService({ home });
+      // A long wait: the refusal below is not the one a wait ends with, so it came at once.
+      const service = new KiService({ home, lock: { waitMs: 600_000 } });
       await service.upsertKnowledgeItem({ slug: 'x', summary: 'before', artifacts: [] });
       plant(home, outside);
       const before = [snapshot(outside), snapshot(path.join(home, 'x'))];
-      const refusal = /^KiError: The store holds "\.lock-x", which is not a folder made by this package: it is a link or a file\. Nothing was changed\. Remove it, then try again\.$/;
-      const started = Date.now();
+      const refusal = (error: Error): boolean => {
+        assert.equal(`${error.name}: ${error.message}`, `KiError: "${lockOf(home)}" is not a folder made by this package: it is a link or a file. Nothing was changed. Remove it, then try again.`);
+        return true;
+      };
       await assert.rejects(service.upsertKnowledgeItem({ slug: 'x', summary: 'after', artifacts: [{ name: 'a.md', content: 'A' }] }), refusal);
       await assert.rejects(service.setApproval('x', 'human-approved', 'lead'), refusal);
-      assert.ok(Date.now() - started < 1000, 'no waiting');
       assert.deepEqual([snapshot(outside), snapshot(path.join(home, 'x'))], before);
-      assert.deepEqual(readdirSync(home).sort(), ['.lock-x', 'x'], 'no marker and no temp entry');
+      assert.deepEqual(readdirSync(home).sort(), ['.lock-x', 'x'], 'no clearing folder and no temp entry');
       assert.ok(existsSync(path.join(outside, 'precious.txt')));
     });
   }

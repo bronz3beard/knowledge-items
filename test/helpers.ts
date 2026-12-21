@@ -1,7 +1,6 @@
 // Shared by every test file. Importing it points HOME at a fresh temp folder and clears KI_HOME, so no test can
 // touch a real store or a real home folder.
-import fs, { type Stats, lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
-import { syncBuiltinESMExports } from 'node:module';
+import { lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -62,36 +61,4 @@ export function childEnv(kiHome: string): Record<string, string> {
 /** Names left in the store root that are not items (temp files or folders a write forgot). */
 export function leftovers(home: string): string[] {
   return readdirSync(home).filter((name) => name.startsWith('.'));
-}
-
-const changed = new Map<string, (st: Stats) => void>();
-const realLstat = fs.promises.lstat;
-const keyOf = (st: Stats): string => `${st.ino}-${st.birthtimeMs}`;
-
-/**
- * From now on the package sees the times of this one entry as `change` leaves them: as if the file system's clock
- * had stood somewhere else when the entry was made. The entry is known by its inode and birth time, so a later entry
- * at the same name is not changed.
- */
-export function changeTimesOnDisk(target: string, change: (st: Stats) => void): void {
-  patchLstat();
-  changed.set(keyOf(lstatSync(target)), change);
-}
-
-let changeAll: ((st: Stats) => void) | undefined;
-/** The same for every entry, as for a file system with another clock or other birth times. Undefined ends it. */
-export function changeAllTimesOnDisk(change: ((st: Stats) => void) | undefined): void {
-  patchLstat();
-  changeAll = change;
-}
-
-function patchLstat(): void {
-  if (fs.promises.lstat !== realLstat) return;
-  fs.promises.lstat = (async (...args: Parameters<typeof realLstat>) => {
-    const st = (await realLstat(...args)) as Stats;
-    changed.get(keyOf(st))?.(st);
-    changeAll?.(st);
-    return st;
-  }) as typeof realLstat;
-  syncBuiltinESMExports();
 }

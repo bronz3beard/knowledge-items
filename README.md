@@ -13,6 +13,19 @@ editor and every model.
 - How it is built: [`ARCHITECTURE.md`](./ARCHITECTURE.md). How to check it:
   [`AUDIT.md`](./AUDIT.md).
 
+## What belongs in an item
+
+Knowledge items are global: one store, shared by every project on the
+machine. Write down what is worth reading again from anywhere: a decision, a
+finding, a hand-off note.
+
+What holds for one project only (its rules, its conventions, its setup)
+belongs in that project's `AGENTS.md`, not in a knowledge item.
+
+The project name on an item is an optional tag. It helps to find a hand-off
+again, and a list can be filtered by it. It never hides an item: a list
+without a filter shows every item, with any project name or with none.
+
 ## The store
 
 One folder holds every item. It is the folder named by the `KI_HOME`
@@ -22,7 +35,7 @@ is not set.
 ```text
 ~/.knowledge-items/
   database-choice/            the slug: the item's name
-    metadata.json             summary, project, dates, tags, approval
+    metadata.json             summary, dates, tags, approval, optional project tag
     artifacts/
       decision.md             the item's text, as Markdown
 ```
@@ -143,17 +156,20 @@ client; see its own documentation.
 
 Anyone who can call this package can set an item to `human-approved`: an
 agent through the MCP tool, a script through the command line. The package
-does not check who is calling. An update also keeps the approval: when the
-summary or the artifacts of an approved item change, it stays approved. If
-`human-approved` must mean that a person looked at this exact text, the caller
-has to make sure of it: keep the approve tool away from agents, or set the
-item back to `draft` after a change.
+does not check who is calling. If `human-approved` must mean that a person
+approved it, keep the approve tool away from agents.
+
+An approval is for the text that was approved. When a later `create` changes
+the summary or an artifact of an approved item, the item goes back to
+`draft`. Saving the same text again keeps the approval.
 
 An approval and an update of the same item take turns: every write holds the
 item's lock (a folder `.lock-<slug>` in the store, gone when the write is
 done). So an approval that was reported as done is not undone by an update
-that started before it. A write that cannot get the lock within 10 seconds
-fails with a message that says another process is writing the item.
+that started before it. A lock left by a process of this machine that is
+gone is removed by the next write. Any other lock that is still there after
+10 seconds makes the write fail with a message that names the lock folder;
+delete that folder only if no other program is writing the item.
 
 ## The command line
 
@@ -161,14 +177,21 @@ fails with a message that says another process is writing the item.
 cd /path/to/knowledge-items
 node dist/cli.js list [--project <name>] [--json]
 node dist/cli.js read <slug> [--json]
-node dist/cli.js create <slug> --summary "..." --project <name> --artifact notes.md [--tag <tag>] [--json]
+node dist/cli.js create <slug> --summary "..." [--project <name>] --artifact notes.md [--tag <tag>] [--json]
 node dist/cli.js approve <slug> --status human-approved [--by <who>] [--json]
 node dist/cli.js validate [<slug>] [--json]
 node dist/cli.js --help
 ```
 
 `create` on a slug that exists updates it and keeps every field and artifact
-you did not name. Exit code 0 means done, 1 means the call failed, 2 means the
+you did not name, its project tag included. A new item, or one that has no
+project yet, gets one: the `name` in the nearest `package.json`, starting in
+the folder you run the command in and going up, else the name of that
+folder. A `--project` you type is written as given, also over a project the
+item has. The MCP server works the name out the same way, from the folder
+the client names, else the folder it runs in, and takes no project name
+from the caller. A server started in a home folder by a client that names
+no folder calls the project after that home folder. Exit code 0 means done, 1 means the call failed, 2 means the
 command line was wrong.
 
 ## The library

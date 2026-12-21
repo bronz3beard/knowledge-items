@@ -5,6 +5,8 @@ import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, type Tool } from '@modelcontextprotocol/sdk/types.js';
 import { formatKnowledgeItem } from './format.js';
+import { fileURLToPath } from 'node:url';
+import { deriveProjectName } from './project.js';
 import { APPROVAL_STATUSES, KiError, KiService, READER_MAX_FILE_BYTES, SLUG_PATTERN, type ApprovalStatus, type UpsertKiInput } from './store.js';
 import { escapeText, plainFsReason, quoted, safeJson } from './text.js';
 import { VERSION } from './version.js';
@@ -17,11 +19,11 @@ const MAX_ARTIFACT_BYTES = READER_MAX_FILE_BYTES;
 const TOOLS: Tool[] = [
   {
     name: 'list_knowledge_items',
-    description: 'Lists all knowledge items in the store: slug, summary and project.',
+    description: 'Lists all knowledge items in the store: slug, summary and project. Items are shared across all projects; the project is an optional tag, and so is the filter.',
     inputSchema: {
       type: 'object',
       properties: {
-        projectName: { type: 'string', description: 'Optional: only items of this project' },
+        projectName: { type: 'string', description: 'Optional: only items tagged with this project' },
       },
     },
   },
@@ -40,6 +42,8 @@ const TOOLS: Tool[] = [
     name: 'create_knowledge_item',
     description:
       'Creates a knowledge item, or updates the one with that slug. An update keeps every metadata field and every artifact it does not name. ' +
+      'A change to the summary or to an artifact of an approved item makes it a draft again. ' +
+      "Items are shared across all projects: what holds for one project only belongs in that project's AGENTS.md, not in an item. " +
       'Limits: the summary at most 2,000 characters, each artifact at most 256 KB, the whole request under 10 MB.',
     inputSchema: {
       type: 'object',
@@ -61,7 +65,6 @@ const TOOLS: Tool[] = [
             required: ['name', 'content'],
           },
         },
-        projectName: { type: 'string', description: 'The project the item belongs to. Give it: readers that filter by project skip items without one' },
         references: { type: 'array', items: { type: 'string' }, description: 'Where the knowledge came from: conversation ids or URLs' },
         tags: { type: 'array', items: { type: 'string' } },
       },
@@ -98,7 +101,8 @@ async function callTool(service: KiService, name: string, args: Record<string, u
       return item === null ? line(`Knowledge item "${String(args.slug)}" was not found.`, true) : text(formatKnowledgeItem(item));
     }
     case 'create_knowledge_item': {
-      const { slug, summary, artifacts, projectName, references, tags } = args as unknown as UpsertKiInput;
+      // A project name in the arguments is not used. A new item, or one without a project, gets the folder's.
+      const { slug, summary, artifacts, references, tags } = args as unknown as UpsertKiInput;
       if (typeof summary === 'string' && [...summary].length > MAX_SUMMARY_CHARS) {
         throw new KiError('The summary is longer than 2,000 characters. Keep it short and put the text in an artifact.');
       }
@@ -107,7 +111,7 @@ async function callTool(service: KiService, name: string, args: Record<string, u
           throw new KiError(`The artifact ${quoted(String(artifact.name))} is larger than 256 KB. Split it into smaller files.`);
         }
       }
-      const item = await service.upsertKnowledgeItem({ slug, summary, artifacts, projectName, references, tags });
+      const item = await service.upsertKnowledgeItem({ slug, summary, artifacts, defaultProjectName: await deriveProjectName(await projectFolder()), references, tags });
       return line(`Successfully created/updated knowledge item: ${item.slug} (Project: ${item.metadata.projectName || 'global'})`);
     }
     case 'approve_knowledge_item': {
@@ -121,6 +125,20 @@ async function callTool(service: KiService, name: string, args: Record<string, u
 }
 
 const server = new Server({ name: 'knowledge-items', version: VERSION }, { capabilities: { tools: {} } });
+
+/** The folder the work is done in: the first folder the client names (MCP roots), else the one this server runs in. */
+async function projectFolder(): Promise<string> {
+  if (server.getClientCapabilities()?.roots) {
+    try {
+      const { roots } = await server.listRoots(undefined, { timeout: 2000 });
+      const first = roots.find((root) => root.uri.startsWith('file://'));
+      if (first !== undefined) return fileURLToPath(first.uri);
+    } catch {
+      // The client did not answer: the folder this server runs in is used.
+    }
+  }
+  return process.cwd();
+}
 
 server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }));
 

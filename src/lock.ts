@@ -5,13 +5,8 @@
 // onto a folder that holds something fails on every file system, so exactly one process gets the name, and a lock
 // that can be seen always says whose it is.
 //
-// Looking at a lock and then removing it are two file calls, and nothing on a plain file system makes them one. So a
-// lock is known by what cannot repeat (its folder's inode and its owner's token), a lock that is gone
-// is never taken for a stale one, the right to clear one stale lock is a folder only one process can make, and what
-// was moved away is deleted only after it is seen to be that lock.
-//
-// How old a lock is, is asked of one clock only: that of the file system the store is on. The time a holder writes
-// into its lock is for people. A lock whose owner cannot be read (no permission, an I/O error) is not judged at all.
+// A lock that was left behind is removed by this code in one case only: its owner file can be read, it names this
+// machine, and that process is gone. Every other lock stays until a person deletes it; the write fails and says so.
 import { randomUUID } from 'node:crypto';
 import { type Stats, constants as fsConstants } from 'node:fs';
 import * as fs from 'node:fs/promises';
@@ -20,27 +15,19 @@ import * as path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
 export const LOCK_PREFIX = '.lock-';
-/** The right to clear one stale lock: `.clear-<slug>.<lock id>.<n>`, an empty folder in the store root. */
+/** The right to remove the lock of a process that is gone: `.clear-<slug>`, an empty folder only one process can make. */
 export const CLEAR_PREFIX = '.clear-';
 /** How long a write waits for the lock before it gives up. */
 export const LOCK_WAIT_MS = 10_000;
-/** A lock older than this, by the file system's clock, counts as left behind, even when its process seems to be there. */
-export const LOCK_STALE_MS = 30_000;
-/** A lock folder with no owner file, or with one that is not an owner, counts as left behind after it has stayed like that for this long. */
-export const OWNERLESS_GRACE_MS = 1_000;
 const RETRY_MS = 20;
 const OWNER_FILE = 'owner.json';
 /** Never through a link, and never waiting on a pipe. (Windows has neither flag.) */
 const OWNER_OPEN = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
 const OWNER_MAX_BYTES = 4096;
-/** A token goes into a folder name, so it must be plain. This code writes a UUID. */
 const TOKEN = /^[A-Za-z0-9-]{1,64}$/;
-/** The number at the end of a clearing right. Any other ending is not a right of this package. */
-const RIGHT_NUMBER = /^[1-9]\d{0,8}$/;
 
 export interface LockOptions {
   waitMs?: number;
-  staleMs?: number;
 }
 
 interface Owner {
@@ -50,27 +37,32 @@ interface Owner {
   at: string;
 }
 
-/** One lock folder as it was seen. The id cannot repeat: a later lock at the same name has another one. */
+/** One lock folder as it was seen. */
 interface Seen {
-  id: string;
+  ino: number;
   /** Undefined: there is no owner file, or it does not hold an owner. */
   owner: Owner | undefined;
-  /** Set when the owner could not be read: the error's code. Such a lock is never judged and never touched. */
+  /** Set when the owner file is there and could not be read: the error's code. */
   unreadable?: string;
-  /** When the file system says the folder was made. Undefined when it does not say. */
-  madeMs: number | undefined;
 }
 
+/** Why the lock was not free: what the last look at it showed. */
+export type LockHolder =
+  | { kind: 'this machine'; pid: number }
+  | { kind: 'gone'; pid: number }
+  | { kind: 'another machine'; host: string }
+  | { kind: 'no owner' }
+  | { kind: 'unreadable'; code: string }
+  | { kind: 'unknown' };
+
 /** The lock was not free within the waiting time. */
-export class LockBusy extends Error {}
-/** The entry at the lock's name is not a folder: a link or a file this package did not make. It is never touched. */
-export class LockBlocked extends Error {}
-/** The lock is there and could not be read for the whole waiting time, so nobody can say if it is held. `code` is the file system's error code. */
-export class LockUnreadable extends Error {
-  constructor(readonly code: string) {
-    super(`the lock could not be read (${code})`);
+export class LockBusy extends Error {
+  constructor(readonly holder: LockHolder) {
+    super(`the lock was not free (${holder.kind})`);
   }
 }
+/** The entry at the lock's name is not a folder: a link or a file this package did not make. It is never touched. */
+export class LockBlocked extends Error {}
 
 const tempName = (home: string): string => path.join(home, `.tmp-${randomUUID()}`);
 const lstatIfThere = (target: string): Promise<Stats | undefined> => fs.lstat(target).catch(() => undefined);
@@ -97,7 +89,7 @@ async function readOwner(lock: string): Promise<Owner | undefined | { unreadable
   }
   try {
     const owner = JSON.parse(text) as Partial<Owner> | null;
-    const whole = typeof owner?.token === 'string' && TOKEN.test(owner.token) && typeof owner.pid === 'number' && typeof owner.host === 'string' && typeof owner.at === 'string';
+    const whole = typeof owner?.token === 'string' && TOKEN.test(owner.token) && Number.isSafeInteger(owner.pid) && (owner.pid as number) > 0 && typeof owner.host === 'string' && typeof owner.at === 'string';
     return whole ? (owner as Owner) : undefined;
   } catch {
     return undefined;
@@ -114,20 +106,13 @@ async function look(lock: string): Promise<Seen | 'free' | undefined> {
   if (!before.isDirectory()) throw new LockBlocked();
   const read = await readOwner(lock);
   const after = await lstatIfThere(lock);
-  if (after === undefined || !after.isDirectory() || after.ino !== before.ino || after.birthtimeMs !== before.birthtimeMs) return undefined;
-  const owner = read !== undefined && 'unreadable' in read ? undefined : read;
-  // The later of the two times, so that a time somebody set back does not make a lock old. Without a birth time
-  // (some file systems give 0) the age is not known. Where the birth time is really the time of the last change
-  // to the folder, the age counts from the rename into place: never older than it is.
-  const madeMs = before.birthtimeMs > 0 ? Math.max(before.birthtimeMs, before.mtimeMs) : undefined;
-  const unreadable = read !== undefined && 'unreadable' in read ? read.unreadable : undefined;
-  // The token makes the id of an owned lock. The birth time is left out: where Node cannot ask for the real one it
-  // gives the time of the last change, which every rename moves. A lock without an owner is known by its modified
-  // time, and one that cannot be read never has the id of one that could. Those two are joined with "_", which no
-  // token can hold, so no owner file can be written that gives the same id.
-  const ownerless = `${before.ino}_${Math.trunc(before.mtimeMs)}_${unreadable !== undefined ? 'unreadable' : 'none'}`;
-  return { id: owner !== undefined ? `${before.ino}-${owner.token}` : ownerless, owner, unreadable, madeMs };
+  if (after === undefined || !after.isDirectory() || after.ino !== before.ino) return undefined;
+  if (read !== undefined && 'unreadable' in read) return { ino: before.ino, owner: undefined, unreadable: read.unreadable };
+  return { ino: before.ino, owner: read };
 }
+
+/** The same folder with the same owner. A later lock at the same name has another token. */
+const sameLock = (a: Seen, b: Seen | 'free' | undefined): boolean => b !== undefined && b !== 'free' && b.ino === a.ino && a.owner !== undefined && b.owner?.token === a.owner.token;
 
 function processIsThere(pid: number): boolean {
   try {
@@ -139,48 +124,14 @@ function processIsThere(pid: number): boolean {
   }
 }
 
-/** Made on this machine by a process that is gone. */
+/** Made on this machine by a process that is gone. The one case in which this code removes a lock it does not hold. */
 const holderIsGone = (owner: Owner): boolean => owner.host === os.hostname() && !processIsThere(owner.pid);
 
-/** What the file system's clock says now: the time it gives a folder made this moment. Undefined when none can be made. */
-type FsNow = (fresh?: boolean) => Promise<number | undefined>;
-
-/**
- * Asks the file system by making and removing one temp folder. The first reading is kept and counted on from with
- * a clock that never steps; `fresh` asks again. The clock of this process (Date) is not used.
- */
-function fsClock(home: string): FsNow {
-  let kept: { fsMs: number; at: number } | undefined;
-  const ask = async (): Promise<{ fsMs: number; at: number } | undefined> => {
-    const probe = tempName(home);
-    try {
-      await fs.mkdir(probe);
-      return { fsMs: (await fs.lstat(probe)).mtimeMs, at: performance.now() };
-    } catch {
-      return undefined;
-    } finally {
-      await fs.rmdir(probe).catch(() => undefined);
-    }
-  };
-  return async (fresh = false) => {
-    if (fresh) return (await ask())?.fsMs;
-    kept ??= await ask();
-    return kept === undefined ? undefined : kept.fsMs + (performance.now() - kept.at);
-  };
-}
-
-/**
- * Older than the stale age by the file system's clock: by the reading this writer kept, and by a fresh one too, so
- * that a clock set back in between does not make a new lock old. Never true on a time that is missing or lies in
- * the future.
- */
-async function isOld(madeMs: number | undefined, fsNow: FsNow, staleMs: number): Promise<boolean> {
-  if (madeMs === undefined) return false;
-  for (const fresh of [false, true]) {
-    const now = await fsNow(fresh);
-    if (now === undefined || now - madeMs <= staleMs) return false;
-  }
-  return true;
+function holderOf(seen: Seen): LockHolder {
+  if (seen.unreadable !== undefined) return { kind: 'unreadable', code: seen.unreadable };
+  if (seen.owner === undefined) return { kind: 'no owner' };
+  if (seen.owner.host !== os.hostname()) return { kind: 'another machine', host: seen.owner.host };
+  return { kind: processIsThere(seen.owner.pid) ? 'this machine' : 'gone', pid: seen.owner.pid };
 }
 
 async function tryTake(home: string, lock: string): Promise<string | undefined> {
@@ -205,36 +156,17 @@ async function tryTake(home: string, lock: string): Promise<string | undefined> 
 }
 
 /**
- * The right to clear the lock `id`: the folder `<prefix><n>`, which only one process can make. A right that is
- * older than the stale age belongs to a process that died while clearing; then, and only then, the next number may
- * be made. Returns the folder made, or undefined when another process has the right.
+ * Moves the lock that was seen away and deletes it. What was moved is looked at first: anything else, and anything
+ * that cannot be deleted, is put back and the lock is not removed.
  */
-async function winRight(home: string, prefix: string, staleMs: number, fsNow: FsNow): Promise<string | undefined> {
-  const endings = (await fs.readdir(home)).filter((name) => name.startsWith(prefix)).map((name) => name.slice(prefix.length));
-  const top = Math.max(0, ...endings.filter((ending) => RIGHT_NUMBER.test(ending)).map(Number));
-  if (top > 0) {
-    const st = await lstatIfThere(path.join(home, `${prefix}${top}`));
-    if (st === undefined || !(await isOld(st.mtimeMs, fsNow, staleMs))) return undefined;
-  }
-  const mine = path.join(home, `${prefix}${top + 1}`);
-  return fs.mkdir(mine).then(() => mine, () => undefined);
-}
-
-/**
- * Moves what is at the lock's name away and deletes it, if it is the lock `id`. Anything else that was moved is put
- * back and never deleted. If the name was taken in that moment the moved folder stays under its temp name: its
- * owner has then lost the lock and says so when it is done (see `release`).
- */
-async function removeLock(home: string, lock: string, id: string): Promise<boolean> {
+async function removeLock(home: string, lock: string, seen: Seen): Promise<boolean> {
   const gone = tempName(home);
   try {
     await fs.rename(lock, gone);
   } catch {
     return false;
   }
-  const moved = await look(gone).catch(() => undefined);
-  if (moved !== undefined && moved !== 'free' && moved.id === id) {
-    // What cannot be deleted goes back to its name, and the lock is not taken.
+  if (sameLock(seen, await look(gone).catch(() => undefined))) {
     const deleted = await fs.rm(gone, { recursive: true, force: true }).then(() => true, () => false);
     if (deleted) return true;
   }
@@ -242,20 +174,22 @@ async function removeLock(home: string, lock: string, id: string): Promise<boole
   return false;
 }
 
-/** Removes the lock that was seen, if this process gets the right to and the same lock is still there. */
-async function clearStale(o: { home: string; slug: string; lock: string; seen: Seen; staleMs: number; fsNow: FsNow }): Promise<void> {
-  const prefix = `${CLEAR_PREFIX}${o.slug}.${o.seen.id}.`;
-  const right = await winRight(o.home, prefix, o.staleMs, o.fsNow);
-  if (right === undefined) return;
-  let cleared = false;
+/**
+ * Removes the lock of a process that is gone. Looking at a lock and moving it away are two file calls; if two
+ * writers did that at once, the second could move the new lock the first has taken meanwhile. So only the one that
+ * makes the folder `.clear-<slug>` may do it, and it looks at the lock again first.
+ */
+async function clearGone(o: { home: string; slug: string; lock: string; seen: Seen }): Promise<void> {
+  const right = path.join(o.home, `${CLEAR_PREFIX}${o.slug}`);
   try {
-    const again = await look(o.lock).catch(() => undefined);
-    if (again !== undefined && again !== 'free' && again.id === o.seen.id) cleared = await removeLock(o.home, o.lock, o.seen.id);
+    await fs.mkdir(right);
+  } catch {
+    return;
+  }
+  try {
+    if (sameLock(o.seen, await look(o.lock).catch(() => undefined))) await removeLock(o.home, o.lock, o.seen);
   } finally {
-    // That lock is gone for good (its id cannot come back), so its rights are of no more use: this one, and after
-    // a clearing those of processes that died before.
-    const rights = cleared ? (await fs.readdir(o.home)).filter((name) => name.startsWith(prefix)).map((name) => path.join(o.home, name)) : [right];
-    for (const one of rights) await fs.rmdir(one).catch(() => undefined);
+    await fs.rmdir(right).catch(() => undefined);
   }
 }
 
@@ -266,7 +200,7 @@ async function clearStale(o: { home: string; slug: string; lock: string; seen: S
 async function release(o: { home: string; slug: string; lock: string; token: string }): Promise<void> {
   for (let attempt = 0; attempt < 3; attempt++) {
     const seen = await look(o.lock).catch(() => undefined);
-    if (seen !== undefined && seen !== 'free' && seen.owner?.token === o.token && (await removeLock(o.home, o.lock, seen.id))) return;
+    if (seen !== undefined && seen !== 'free' && seen.owner?.token === o.token && (await removeLock(o.home, o.lock, seen))) return;
     await sleep(RETRY_MS);
   }
   process.stderr.write(
@@ -275,9 +209,8 @@ async function release(o: { home: string; slug: string; lock: string; token: str
 }
 
 /**
- * True while a process that may be alive holds the item's lock. For readers that want to know if a write is going
- * on. A reader writes nothing, so it does not ask the file system's clock: a lock counts as held unless its process
- * was on this machine and is gone. A lock that cannot be read counts as held.
+ * True while somebody may hold the item's lock. For readers that want to know if a write is going on. Not held:
+ * no lock, a lock without an owner, and a lock whose process was on this machine and is gone.
  */
 export async function lockIsHeld(o: { home: string; slug: string }): Promise<boolean> {
   const seen = await look(path.join(o.home, `${LOCK_PREFIX}${o.slug}`)).catch(() => undefined);
@@ -287,35 +220,23 @@ export async function lockIsHeld(o: { home: string; slug: string }): Promise<boo
 
 /**
  * Takes the lock of one item and returns the call that gives it back. Waits, trying again every few milliseconds,
- * for at most `waitMs`; then throws LockBusy, or LockUnreadable when the lock could not be read to the end. Throws
- * LockBlocked at once when the lock's name is a link or a file. The wait is measured with a clock that never steps.
+ * for at most `waitMs`; then throws LockBusy, which says what held the lock at the last look. Throws LockBlocked at
+ * once when the lock's name is a link or a file. The wait is measured with a clock that never steps.
  */
 export async function acquireLock(o: { home: string; slug: string } & LockOptions): Promise<() => Promise<void>> {
   const lock = path.join(o.home, `${LOCK_PREFIX}${o.slug}`);
-  const staleMs = o.staleMs ?? LOCK_STALE_MS;
   const deadline = performance.now() + (o.waitMs ?? LOCK_WAIT_MS);
-  const fsNow = fsClock(o.home);
-  let ownerless: { id: string; since: number } | undefined;
+  let holder: LockHolder = { kind: 'unknown' };
   for (;;) {
-    let unreadable: string | undefined;
     const seen = await look(lock);
     if (seen === 'free') {
       const token = await tryTake(o.home, lock);
       if (token !== undefined) return () => release({ home: o.home, slug: o.slug, lock, token });
-    } else if (seen?.unreadable !== undefined) {
-      // Nobody can say whose it is or if it is held: it stays, and this writer looks again.
-      unreadable = seen.unreadable;
-      ownerless = undefined;
     } else if (seen !== undefined) {
-      // This code never makes a lock without an owner. One that stays without for the grace time is somebody's leftover.
-      if (seen.owner !== undefined) ownerless = undefined;
-      else if (ownerless?.id !== seen.id) ownerless = { id: seen.id, since: performance.now() };
-      const stale =
-        seen.owner === undefined ? performance.now() - (ownerless?.since ?? performance.now()) >= OWNERLESS_GRACE_MS : holderIsGone(seen.owner) || (await isOld(seen.madeMs, fsNow, staleMs));
-      // A clearing that fails on the file system (the store cannot be listed) clears nothing; the writer goes on waiting.
-      if (stale) await clearStale({ home: o.home, slug: o.slug, lock, seen, staleMs, fsNow }).catch(() => undefined);
+      holder = holderOf(seen);
+      if (seen.owner !== undefined && holderIsGone(seen.owner)) await clearGone({ home: o.home, slug: o.slug, lock, seen });
     }
-    if (performance.now() >= deadline) throw unreadable !== undefined ? new LockUnreadable(unreadable) : new LockBusy();
+    if (performance.now() >= deadline) throw new LockBusy(holder);
     await sleep(RETRY_MS + Math.random() * RETRY_MS);
   }
 }

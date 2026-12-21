@@ -118,7 +118,8 @@ describe('an update merges', () => {
     assert.equal(onDisk.projectName, 'example-project');
     assert.deepEqual(onDisk.tags, ['architecture']);
     assert.deepEqual(onDisk.references, ['ref-1']);
-    assert.equal((onDisk.approval as { status: string }).status, 'human-approved');
+    // The text changed, so the approval is a draft again (see approval-reset.test.ts).
+    assert.equal((onDisk.approval as { status: string }).status, 'draft');
     assert.deepEqual(updated.metadata, onDisk);
     assert.equal(readFileSync(path.join(home, 'database-choice', 'artifacts', 'decision.md'), 'utf8'), 'v2');
   });
@@ -345,7 +346,7 @@ describe('validating', () => {
     ]);
     assert.deepEqual(wrong.warnings, [
       'createdAt is not an ISO 8601 date and time: it is kept as it is',
-      'projectName is missing: a reader that filters by project will not see this item',
+      'projectName is not set: it is an optional tag, but a list filtered by project does not show this item and a strict reader may pass over it. Saving the item again from a project folder sets it',
       'artifacts/notes.txt does not end in .md: a reader that takes only .md files will skip it',
     ]);
   });

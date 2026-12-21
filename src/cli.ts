@@ -5,6 +5,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { formatKnowledgeItem } from './format.js';
+import { deriveProjectName } from './project.js';
 import { KiError, KiService, resolveKiHome, type ApprovalStatus, type KiValidation } from './store.js';
 import { escapeText, plainFsReason, quoted, safeJson } from './text.js';
 import { VERSION } from './version.js';
@@ -16,7 +17,7 @@ Commands:
   read <slug>                             Print one item and its artifacts
   create <slug> --summary <text>          Create an item, or update the one with that slug
          [--artifact <file>]...             a file to store as an artifact, under its own name (repeatable)
-         [--project <name>]                 the project the item belongs to
+         [--project <name>]                 the project; default: worked out from this folder
          [--tag <tag>]... [--reference <text>]...
   approve <slug> --status <status>        Set the approval state: draft, human-approved or rejected
           [--by <who>]
@@ -122,7 +123,9 @@ async function main(argv: string[]): Promise<number> {
         slug,
         summary: values.summary,
         artifacts,
+        // Typed by a person, it wins. Otherwise an item that has no project gets the one of the folder the command runs in.
         projectName: values.project,
+        defaultProjectName: await deriveProjectName(process.cwd()),
         tags: values.tag,
         references: values.reference,
       });
@@ -152,7 +155,8 @@ async function main(argv: string[]): Promise<number> {
 
 // A reader that stops early (for example "| head -1") closes the pipe: that is the end of the work, not a failure.
 process.stdout.on('error', (error: NodeJS.ErrnoException) => {
-  if (error.code === 'EPIPE') process.exit(0);
+  // A closed pipe is reported as EPIPE; a closed socket pair, which some programs use for a pipe, as one of the others.
+  if (['EPIPE', 'ENOTCONN', 'ECONNRESET'].includes(error.code ?? '')) process.exit(0);
   throw error;
 });
 

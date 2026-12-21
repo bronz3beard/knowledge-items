@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -18,7 +18,10 @@ describe('the MCP server over stdio', () => {
     (await client.callTool({ name, arguments: args })) as ToolResult;
 
   before(async () => {
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER], env: childEnv(home) }));
+    // The server names the project after the folder it runs in.
+    const cwd = tempDir('project');
+    writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ name: 'example-project' }));
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER], env: childEnv(home), cwd }));
   });
   after(async () => {
     await client.close();
@@ -39,6 +42,15 @@ describe('the MCP server over stdio', () => {
     });
   });
 
+  it('says in the tool text that items are shared across projects and the project is an optional tag', async () => {
+    const { tools } = await client.listTools();
+    const described = Object.fromEntries(tools.map((t) => [t.name, t.description ?? '']));
+    assert.match(described.list_knowledge_items ?? '', /Items are shared across all projects; the project is an optional tag, and so is the filter\./);
+    assert.match(described.create_knowledge_item ?? '', /Items are shared across all projects: what holds for one project only belongs in that project's AGENTS\.md, not in an item\./);
+    const list = tools.find((t) => t.name === 'list_knowledge_items');
+    assert.deepEqual(list?.inputSchema.properties, { projectName: { type: 'string', description: 'Optional: only items tagged with this project' } });
+  });
+
   it('names itself and its version', () => {
     const pkg = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '..', '..', 'package.json'), 'utf8'));
     assert.deepEqual(client.getServerVersion(), { name: 'knowledge-items', version: pkg.version });
@@ -48,7 +60,6 @@ describe('the MCP server over stdio', () => {
     const created = await call('create_knowledge_item', {
       slug: 'mcp-item',
       summary: 'Made over MCP',
-      projectName: 'example-project',
       tags: ['t'],
       artifacts: [{ name: 'notes.md', content: 'hello' }],
     });

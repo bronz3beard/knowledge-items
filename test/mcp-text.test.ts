@@ -1,6 +1,7 @@
 // Every text the MCP server returns, driven with hostile stored and caller-given values: nothing may add a line or
 // pass an invisible or direction-changing character through.
 import assert from 'node:assert/strict';
+import { writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -35,20 +36,19 @@ describe('MCP text results with hostile values', () => {
     // The library accepts free text in these fields; the server must still print them safely.
     await new KiService({ home }).upsertKnowledgeItem({ slug: 'hostile', summary: HOSTILE, projectName: HOSTILE, references: [HOSTILE], tags: [HOSTILE], artifacts: [] });
     await new KiService({ home }).setApproval('hostile', 'human-approved', HOSTILE);
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER], env: childEnv(home) }));
+    // The project name comes from the folder the server runs in: here from a package.json with a hostile name.
+    const cwd = tempDir('project');
+    writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ name: HOSTILE }));
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER], env: childEnv(home), cwd }));
   });
   after(async () => {
     await client.close();
   });
 
-  it('create_knowledge_item: the success line stays one line when the stored project is hostile', async () => {
+  it('create_knowledge_item: the success line stays one line when the project name is hostile', async () => {
     const text = await call('create_knowledge_item', { slug: 'hostile', summary: 'calm', artifacts: [] });
     oneSafeLine(text);
     assert.match(text, /^Successfully created\/updated knowledge item: hostile \(Project: p\)\\nApproval: human-approved by security-team \(/);
-  });
-
-  it('create_knowledge_item: the success line with a hostile project given in the call', async () => {
-    oneSafeLine(await call('create_knowledge_item', { slug: 'second', summary: 's', projectName: HOSTILE, artifacts: [] }));
   });
 
   it('approve_knowledge_item: the success line', async () => {

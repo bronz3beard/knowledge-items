@@ -29,8 +29,8 @@ checklist. It is a folder of plain files, so any program can read it.
   names as one file.
 - **Names that start with a dot** in the store root are not items. This package
   uses four kinds: `.tmp-<id>` and `.tmp-<slug>.<id>` while it writes,
-  `.lock-<slug>` while one writer has the item, `.clear-<slug>...` while a
-  lock that was left behind is cleared, and `.kept.<slug>.<id>` for old copies
+  `.lock-<slug>` while one writer has the item, `.clear-<slug>` while the
+  lock of a process that is gone is removed, and `.kept.<slug>.<id>` for old copies
   it could not put back after a failed update. Plain files in the store root are not items
   either.
 
@@ -44,7 +44,7 @@ One JSON object, UTF-8, written with two-space indentation. The JSON Schema is
 | `summary`     | string          | yes      | Short summary of the item.                                |
 | `createdAt`   | string          | yes      | When the item was created. Set once. See "Dates" below.   |
 | `updatedAt`   | string          | yes      | When the item was last written. See "Dates" below.        |
-| `projectName` | string          | no       | The project the item belongs to.                          |
+| `projectName` | string          | no       | An optional tag: the project the item was written in.     |
 | `references`  | list of strings | no       | Where the knowledge came from: conversation ids or URLs.  |
 | `tags`        | list of strings | no       | Free labels.                                              |
 | `approval`    | object          | no       | See below.                                                |
@@ -82,8 +82,9 @@ older `createdAt` (it must be a string that starts with a date and a `T`),
 while `validate` only warns. Use `validate` to decide whether an item can be
 read and written; use the schema to check what a writer produces.
 
-`projectName` is optional in the format, but give it: a reader that shows one
-project's items does not see an item without it.
+`projectName` is an optional tag. Items are shared across all projects, and a
+list without a filter shows every item. A list filtered by project does not
+show an item without the tag, and a strict reader may pass over it.
 
 ## Example
 

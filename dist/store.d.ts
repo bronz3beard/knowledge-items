@@ -26,7 +26,7 @@ export interface KiMetadata {
     updatedAt: string;
     /** Where the knowledge came from: conversation ids or URLs. */
     references?: string[];
-    /** The project the item belongs to. */
+    /** An optional tag: the project the item was written in. It never hides the item. */
     projectName?: string;
     tags?: string[];
     approval?: KiApproval;
@@ -45,7 +45,10 @@ export interface UpsertKiInput {
     slug: string;
     summary: string;
     artifacts: KiArtifact[];
+    /** Written as given: it replaces the project the item has. */
     projectName?: string;
+    /** Written only when the item has no project yet (a new item, or an older one without). */
+    defaultProjectName?: string;
     references?: string[];
     tags?: string[];
     approval?: KiApproval;
@@ -69,7 +72,7 @@ export interface KiServiceOptions {
     home?: string;
     /** The clock, for tests. */
     now?: () => Date;
-    /** How long a write waits for the item's lock, and when a lock counts as left behind. For tests and slow disks. */
+    /** How long a write waits for the item's lock. For tests and slow disks. */
     lock?: LockOptions;
     /** The key that tells two artifact names are one file, for tests. */
     artifactNameKey?: (name: string) => string;
@@ -107,6 +110,8 @@ export declare class KiService {
      */
     upsertKnowledgeItem(input: UpsertKiInput): Promise<KnowledgeItem>;
     private upsertLocked;
+    /** True when an artifact of the input is not in the item with the same text. */
+    private changesAnArtifact;
     /**
      * Updates an item that is there. The artifacts are written to a temp folder first and counted there, so two names
      * that are one file never reach the item. Then they are placed one by one, metadata.json last. A failure on the

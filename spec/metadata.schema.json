@@ -24,7 +24,7 @@
     },
     "projectName": {
       "type": "string",
-      "description": "The project the item belongs to. Optional in the format, but a reader that filters by project does not see an item without it."
+      "description": "An optional tag: the project the item was written in. Items are shared across all projects; a list filtered by project does not show an item without it."
     },
     "references": {
       "type": "array",

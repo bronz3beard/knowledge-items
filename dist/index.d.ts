@@ -3,5 +3,6 @@ export type { ApprovalStatus, KiApproval, KiArtifact, KiListEntry, KiMetadata, K
 export { copyItemsFromRoots, formatCopyReport } from './copy.js';
 export type { CopyOptions, CopyReport } from './copy.js';
 export { formatKnowledgeItem } from './format.js';
+export { deriveProjectName } from './project.js';
 export { VERSION } from './version.js';
 export { escapeText } from './text.js';
