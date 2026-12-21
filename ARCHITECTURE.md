@@ -120,8 +120,9 @@ Schema beside it.
    another program added, such as `decision`, survives every update.
 3. **Write to temp, then rename.** A file is written as `.tmp-<id>` in the
    store root and renamed over its target. A new item is built whole in a
-   `.tmp-<id>` folder and renamed to its slug. A reader sees the old state or
-   the new one, never a half.
+   `.tmp-<id>` folder and renamed to its slug. A reader sees a new item whole
+   or not at all, and a replaced file old or new. An update places its files
+   one by one, so a reader may see part of an update: see "Limits".
 4. **One writer per item.** A create, an update and an approval each take the
    item's lock for the whole call: the checks, the files, `metadata.json` and
    any undo. Two calls for one item run one after the other, never mixed.

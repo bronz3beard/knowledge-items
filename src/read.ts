@@ -1,5 +1,6 @@
 // Reading: list and read items, and the reads that writes and checks share. Nothing here writes, and nothing here
-// takes the item's lock: a reader sees the state before a write or after it, never half of one.
+// takes the item's lock, so a read can come in the middle of an update. An update places the artifacts one by one
+// and metadata.json last: a reader may see some new artifacts with the old metadata. See "Limits" in ARCHITECTURE.md.
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { hasCode, lstatIfThere } from './files.js';

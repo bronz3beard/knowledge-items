@@ -1,6 +1,6 @@
 // Writing: create an item, or update one, under the item's lock. Every file is written to a temp name in the store
-// root first and then renamed into place, so a reader never sees half a file or half a new item. An update that
-// fails on the way is undone.
+// root first and then put into place, so a reader sees a new item whole and a replaced file old or new. An update
+// places its files one by one, metadata.json last. An update that fails on the way is undone.
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
