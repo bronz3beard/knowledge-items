@@ -43,14 +43,6 @@ export declare class KiService {
     validateKnowledgeItem(slug: string): Promise<KiValidation>;
     /** Checks every folder in the store, sorted by name. A folder whose name is not a slug is reported, not skipped. */
     validateAll(): Promise<KiValidation[]>;
-    /** Names of the real folders in the store root, sorted. Dot names (temp entries) and links are left out. */
-    private itemFolders;
-    /** The parsed metadata.json of an item; undefined when the item or the file is not there. */
-    private readMetadata;
-    /** True when the store holds an entry named `slug`, whatever it is. */
-    private hasFolder;
-    /** Names of the regular files in a folder, sorted; none when the folder is missing or is a link. */
-    private regularFiles;
     private assertRealFolder;
     /**
      * Refuses, before anything is written, an artifact that would land on a different existing file of the item (a

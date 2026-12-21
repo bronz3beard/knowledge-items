@@ -14,6 +14,7 @@ import { escapeText, plainFsReason, quoted } from './text.js';
 import { hasCode, lstatIfThere, placeIfFree, renameLostToExisting } from './files.js';
 import { checkInput, cleanApproval, isRecord, parseJson, refusal, validateMetadata } from './metadata.js';
 import { assertAbsoluteHome, assertSlug, isValidSlug, nameKey, resolveKiHome } from './paths.js';
+import * as read from './read.js';
 import {
   KEPT_PREFIX,
   KiError,
@@ -53,9 +54,6 @@ function heldBy(holder: LockHolder): string {
 const notRegularMessage = (name: string, slug: string): string =>
   `The artifact ${quoted(name)} cannot be written: artifacts/${escapeText(name)} in "${slug}" is not a regular file.`;
 
-const noMetadataMessage = (slug: string): string =>
-  `Knowledge item "${slug}" has no metadata.json, so it is not a complete item. Create it again with the same slug to add one, or delete its folder.`;
-
 const sameFileMessage = (name: string, slug: string): string =>
   `The artifact name ${quoted(name)} is the same file as an existing file of "${slug}" on this file system. Use that file's exact name to replace it, or another name.`;
 
@@ -86,19 +84,7 @@ export class KiService {
    * cannot be read or parsed. They are counted with or without `projectName`, as their project cannot be known.
    */
   async listKnowledgeItemsReport(projectName?: string): Promise<KiListReport> {
-    const items: KiListEntry[] = [];
-    const skipped: string[] = [];
-    for (const slug of await this.itemFolders()) {
-      const metadata = isValidSlug(slug) ? await this.readMetadata(slug).catch(() => undefined) : undefined;
-      if (metadata === undefined) {
-        skipped.push(slug);
-        continue;
-      }
-      const project = typeof metadata.projectName === 'string' ? metadata.projectName : undefined;
-      if (projectName && project !== projectName) continue;
-      items.push({ slug, summary: typeof metadata.summary === 'string' ? metadata.summary : undefined, projectName: project });
-    }
-    return { items, skipped };
+    return read.listKnowledgeItemsReport(this.home, projectName);
   }
 
   /**
@@ -106,22 +92,7 @@ export class KiService {
    * error, not null: the person must learn that something is there. Links are never followed.
    */
   async readKnowledgeItem(slug: string): Promise<KnowledgeItem | null> {
-    assertSlug(slug);
-    const metadata = await this.readMetadata(slug);
-    if (metadata === undefined) {
-      if (await this.hasFolder(slug)) throw new KiError(noMetadataMessage(slug));
-      return null;
-    }
-    const artifactsDir = path.join(this.home, slug, 'artifacts');
-    const artifacts: KiArtifact[] = [];
-    try {
-      for (const name of await this.regularFiles(artifactsDir)) {
-        artifacts.push({ name, content: await fs.readFile(path.join(artifactsDir, name), 'utf8') });
-      }
-    } catch (error) {
-      throw new KiError(`The artifacts of "${slug}" cannot be read (${plainFsReason(error)}).`);
-    }
-    return { slug, metadata: metadata as KiMetadata, artifacts };
+    return read.readKnowledgeItem(this.home, slug);
   }
 
   /**
@@ -137,7 +108,7 @@ export class KiService {
 
   private async upsertLocked(input: UpsertKiInput, approval: KiApproval | undefined): Promise<KnowledgeItem> {
     const itemDir = path.join(this.home, input.slug);
-    const existing = await this.readMetadata(input.slug);
+    const existing = await read.readMetadata(this.home, input.slug);
     const now = this.now().toISOString();
     const metadata: KiMetadata = {
       ...existing,
@@ -256,11 +227,11 @@ export class KiService {
   async setApproval(slug: string, status: ApprovalStatus, by?: string): Promise<void> {
     assertSlug(slug);
     const approval = cleanApproval({ status, by });
-    const notFound = async (): Promise<KiError> => new KiError((await this.hasFolder(slug)) ? noMetadataMessage(slug) : `Knowledge item "${slug}" was not found.`);
+    const notFound = async (): Promise<KiError> => new KiError((await read.hasFolder(this.home, slug)) ? read.noMetadataMessage(slug) : `Knowledge item "${slug}" was not found.`);
     // Looked up before the lock too: without an item there may be no store folder to hold a lock.
-    if ((await this.readMetadata(slug)) === undefined) throw await notFound();
+    if ((await read.readMetadata(this.home, slug)) === undefined) throw await notFound();
     await this.locked(slug, async () => {
-      const existing = await this.readMetadata(slug);
+      const existing = await read.readMetadata(this.home, slug);
       if (existing === undefined) throw await notFound();
       await this.assertRealFolder(path.join(this.home, slug), slug);
       const now = this.now().toISOString();
@@ -295,7 +266,7 @@ export class KiService {
     const holdsOldCopies = async (name: string): Promise<boolean> => {
       const entry = await fs.lstat(path.join(this.home, name)).catch(() => undefined);
       if (entry === undefined || !entry.isDirectory()) return false;
-      return (await this.regularFiles(path.join(this.home, name, 'old')).catch(() => [])).length > 0;
+      return (await read.regularFiles(path.join(this.home, name, 'old')).catch(() => [])).length > 0;
     };
     for (const name of inStore.filter((entry) => entry.startsWith(`${TEMP_PREFIX}${slug}.`))) {
       if (!(await holdsOldCopies(name))) continue;
@@ -370,7 +341,7 @@ export class KiService {
   /** Checks every folder in the store, sorted by name. A folder whose name is not a slug is reported, not skipped. */
   async validateAll(): Promise<KiValidation[]> {
     const results: KiValidation[] = [];
-    for (const name of await this.itemFolders()) {
+    for (const name of await read.itemFolders(this.home)) {
       if (!isValidSlug(name)) {
         results.push({ slug: name, ok: false, errors: ['the folder name is not a valid slug'], warnings: [] });
         continue;
@@ -386,52 +357,6 @@ export class KiService {
       );
     }
     return results;
-  }
-
-  /** Names of the real folders in the store root, sorted. Dot names (temp entries) and links are left out. */
-  private async itemFolders(): Promise<string[]> {
-    try {
-      const entries = await fs.readdir(this.home, { withFileTypes: true });
-      return entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort();
-    } catch (error) {
-      if (hasCode(error, 'ENOENT')) return [];
-      throw new KiError(`The store folder cannot be read (${plainFsReason(error)}).`);
-    }
-  }
-
-  /** The parsed metadata.json of an item; undefined when the item or the file is not there. */
-  private async readMetadata(slug: string): Promise<Record<string, unknown> | undefined> {
-    const dir = await lstatIfThere(path.join(this.home, slug), 'The store folder');
-    if (dir === undefined) return undefined;
-    if (!dir.isDirectory()) throw new KiError(`"${slug}" is not a regular folder in the store, so it is not read or written.`);
-    const file = path.join(this.home, slug, 'metadata.json');
-    const st = await lstatIfThere(file, `"${slug}"`);
-    if (st === undefined) return undefined;
-    if (!st.isFile()) throw new KiError(`metadata.json of "${slug}" is not a regular file.`);
-    const text = await fs.readFile(file, 'utf8').catch((error: unknown) => {
-      throw new KiError(`metadata.json of "${slug}" cannot be read (${plainFsReason(error)}).`);
-    });
-    let parsed: unknown;
-    try {
-      parsed = parseJson(text);
-    } catch {
-      throw new KiError(`metadata.json of "${slug}" is not valid JSON. Fix the file or remove the item first.`);
-    }
-    if (!isRecord(parsed)) throw new KiError(`metadata.json of "${slug}" does not hold a JSON object. Fix the file or remove the item first.`);
-    return parsed;
-  }
-
-  /** True when the store holds an entry named `slug`, whatever it is. */
-  private async hasFolder(slug: string): Promise<boolean> {
-    return (await lstatIfThere(path.join(this.home, slug), 'The store folder')) !== undefined;
-  }
-
-  /** Names of the regular files in a folder, sorted; none when the folder is missing or is a link. */
-  private async regularFiles(dir: string): Promise<string[]> {
-    const st = await fs.lstat(dir).catch(() => undefined);
-    if (st === undefined || !st.isDirectory()) return [];
-    const entries = await fs.readdir(dir, { withFileTypes: true });
-    return entries.filter((e) => e.isFile()).map((e) => e.name).sort();
   }
 
   private async assertRealFolder(dir: string, slug: string): Promise<void> {
