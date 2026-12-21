@@ -31,6 +31,11 @@ class UsageError extends Error {
 }
 const print = (value) => void process.stdout.write(value.endsWith('\n') ? value : `${value}\n`);
 const printJson = (value) => print(safeJson(value));
+/** A message for a person: stderr, so that stdout holds only the result, also with --json. */
+const note = (value) => void process.stderr.write(`${value}\n`);
+/** True when the store folder is not there at all. Most users never make one, so that is a normal state, not an error. */
+const storeIsMissing = (home) => fs.lstat(home).then(() => false, (error) => error.code === 'ENOENT');
+const noStoreNote = (home) => `No knowledge items yet. The store folder ${escapeText(home)} does not exist; it is made on the first create.`;
 function needSlug(positionals) {
     const slug = positionals[1];
     if (slug === undefined || positionals.length > 2)
@@ -98,6 +103,8 @@ async function main(argv) {
                 printJson(items);
             else if (items.length > 0)
                 print(items.map((i) => [i.slug, i.projectName ?? '-', i.summary ?? '-'].map(escapeText).join('\t')).join('\n'));
+            if (items.length === 0 && (await storeIsMissing(service.home)))
+                note(noStoreNote(service.home));
             return 0;
         }
         case 'read': {
@@ -157,6 +164,8 @@ async function main(argv) {
                 printJson(results);
             else if (results.length > 0)
                 print(validationLines(results));
+            if (results.length === 0 && (await storeIsMissing(service.home)))
+                note(noStoreNote(service.home));
             return results.every((r) => r.ok) ? 0 : 1;
         }
         default:

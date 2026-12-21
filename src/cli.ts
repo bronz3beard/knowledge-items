@@ -33,6 +33,12 @@ class UsageError extends Error {}
 
 const print = (value: string): void => void process.stdout.write(value.endsWith('\n') ? value : `${value}\n`);
 const printJson = (value: unknown): void => print(safeJson(value));
+/** A message for a person: stderr, so that stdout holds only the result, also with --json. */
+const note = (value: string): void => void process.stderr.write(`${value}\n`);
+
+/** True when the store folder is not there at all. Most users never make one, so that is a normal state, not an error. */
+const storeIsMissing = (home: string): Promise<boolean> => fs.lstat(home).then(() => false, (error: NodeJS.ErrnoException) => error.code === 'ENOENT');
+const noStoreNote = (home: string): string => `No knowledge items yet. The store folder ${escapeText(home)} does not exist; it is made on the first create.`;
 
 function needSlug(positionals: string[]): string {
   const slug = positionals[1];
@@ -99,6 +105,7 @@ async function main(argv: string[]): Promise<number> {
       const items = await service.listKnowledgeItems(values.project);
       if (values.json) printJson(items);
       else if (items.length > 0) print(items.map((i) => [i.slug, i.projectName ?? '-', i.summary ?? '-'].map(escapeText).join('\t')).join('\n'));
+      if (items.length === 0 && (await storeIsMissing(service.home))) note(noStoreNote(service.home));
       return 0;
     }
     case 'read': {
@@ -146,6 +153,7 @@ async function main(argv: string[]): Promise<number> {
       const results = positionals[1] === undefined ? await service.validateAll() : [await service.validateKnowledgeItem(positionals[1])];
       if (values.json) printJson(results);
       else if (results.length > 0) print(validationLines(results));
+      if (results.length === 0 && (await storeIsMissing(service.home))) note(noStoreNote(service.home));
       return results.every((r) => r.ok) ? 0 : 1;
     }
     default:
