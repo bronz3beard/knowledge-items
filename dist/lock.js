@@ -28,6 +28,7 @@ const TOKEN = /^[A-Za-z0-9-]{1,64}$/;
 /** The lock was not free within the waiting time. */
 export class LockBusy extends Error {
     holder;
+    /** `holder` is what the last look at the lock showed, for the refusal message. */
     constructor(holder) {
         super(`the lock was not free (${holder.kind})`);
         this.holder = holder;

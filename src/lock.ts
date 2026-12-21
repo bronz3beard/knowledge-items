@@ -60,6 +60,7 @@ export type LockHolder =
 
 /** The lock was not free within the waiting time. */
 export class LockBusy extends Error {
+  /** `holder` is what the last look at the lock showed, for the refusal message. */
   constructor(readonly holder: LockHolder) {
     super(`the lock was not free (${holder.kind})`);
   }

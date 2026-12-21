@@ -30,6 +30,7 @@ export type LockHolder = {
 /** The lock was not free within the waiting time. */
 export declare class LockBusy extends Error {
     readonly holder: LockHolder;
+    /** `holder` is what the last look at the lock showed, for the refusal message. */
     constructor(holder: LockHolder);
 }
 /** The entry at the lock's name is not a folder: a link or a file this package did not make. It is never touched. */

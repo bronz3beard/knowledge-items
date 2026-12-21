@@ -28,6 +28,7 @@ export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 
 /** The approval record in metadata.json. An approval replaces the whole record. */
 export interface KiApproval {
+  /** The label: draft, human-approved or rejected. */
   status: ApprovalStatus;
   /** ISO 8601 time the label was set. */
   timestamp?: string;
@@ -51,6 +52,7 @@ export interface KiMetadata {
   tags?: string[];
   /** Not set until someone sets a label: an item without one is not approved. */
   approval?: KiApproval;
+  /** Any other field, such as one another program added. Every update keeps it as it is. */
   [field: string]: unknown;
 }
 
@@ -97,6 +99,7 @@ export interface UpsertKiInput {
 
 /** One line of a list. */
 export interface KiListEntry {
+  /** The item's slug: the name of its folder in the store. */
   slug: string;
   /** Not set when metadata.json holds no summary text. */
   summary?: string;
