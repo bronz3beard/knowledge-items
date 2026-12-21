@@ -59,6 +59,11 @@ export interface KiListEntry {
     summary?: string;
     projectName?: string;
 }
+export interface KiListReport {
+    items: KiListEntry[];
+    /** Folders in the store that are not listed because they are not complete, readable items. `validate` says why. */
+    skipped: string[];
+}
 export interface MetadataCheck {
     errors: string[];
     warnings: string[];
@@ -102,6 +107,11 @@ export declare class KiService {
      * cannot be read or parsed is passed over; one with no summary is listed without one.
      */
     listKnowledgeItems(projectName?: string): Promise<KiListEntry[]>;
+    /**
+     * The same list, and the folders it passed over: a name that is not a slug, or a metadata.json that is missing or
+     * cannot be read or parsed. They are counted with or without `projectName`, as their project cannot be known.
+     */
+    listKnowledgeItemsReport(projectName?: string): Promise<KiListReport>;
     /**
      * The item with its artifacts, or null when there is none of that slug. A folder without metadata.json is an
      * error, not null: the person must learn that something is there. Links are never followed.

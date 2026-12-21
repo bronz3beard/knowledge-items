@@ -250,19 +250,27 @@ export class KiService {
      * cannot be read or parsed is passed over; one with no summary is listed without one.
      */
     async listKnowledgeItems(projectName) {
-        const results = [];
+        return (await this.listKnowledgeItemsReport(projectName)).items;
+    }
+    /**
+     * The same list, and the folders it passed over: a name that is not a slug, or a metadata.json that is missing or
+     * cannot be read or parsed. They are counted with or without `projectName`, as their project cannot be known.
+     */
+    async listKnowledgeItemsReport(projectName) {
+        const items = [];
+        const skipped = [];
         for (const slug of await this.itemFolders()) {
-            if (!isValidSlug(slug))
+            const metadata = isValidSlug(slug) ? await this.readMetadata(slug).catch(() => undefined) : undefined;
+            if (metadata === undefined) {
+                skipped.push(slug);
                 continue;
-            const metadata = await this.readMetadata(slug).catch(() => undefined);
-            if (metadata === undefined)
-                continue;
+            }
             const project = typeof metadata.projectName === 'string' ? metadata.projectName : undefined;
             if (projectName && project !== projectName)
                 continue;
-            results.push({ slug, summary: typeof metadata.summary === 'string' ? metadata.summary : undefined, projectName: project });
+            items.push({ slug, summary: typeof metadata.summary === 'string' ? metadata.summary : undefined, projectName: project });
         }
-        return results;
+        return { items, skipped };
     }
     /**
      * The item with its artifacts, or null when there is none of that slug. A folder without metadata.json is an

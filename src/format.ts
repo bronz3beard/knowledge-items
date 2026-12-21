@@ -10,6 +10,16 @@ function fenceFor(content: string): string {
 /** A value on one line: "-" when it is not set, and JSON when a hand-written file holds something that is not text. */
 const shown = (value: unknown): string => oneLine(value === undefined || value === null ? '-' : typeof value === 'string' ? value : JSON.stringify(value));
 
+/** One line for a person when a list passed over folders that are not items; undefined when it passed over none. */
+export function skippedNote(skipped: readonly string[]): string | undefined {
+  if (skipped.length === 0) return undefined;
+  const what =
+    skipped.length === 1
+      ? '1 folder in the store is not a complete item, so it is not listed.'
+      : `${skipped.length} folders in the store are not complete items, so they are not listed.`;
+  return `${what} Run "knowledge-items validate" to see why.`;
+}
+
 /** An item as text for a person or a model: the header lines, the references, then each artifact in a code fence. */
 export function formatKnowledgeItem(item: KnowledgeItem): string {
   const { metadata } = item;

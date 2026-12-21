@@ -16,6 +16,7 @@ export type {
   KiApproval,
   KiArtifact,
   KiListEntry,
+  KiListReport,
   KiMetadata,
   KiServiceOptions,
   KiValidation,

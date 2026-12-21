@@ -4,7 +4,7 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
-import { formatKnowledgeItem } from './format.js';
+import { formatKnowledgeItem, skippedNote } from './format.js';
 import { deriveProjectName } from './project.js';
 import { KiError, KiService, resolveKiHome, type ApprovalStatus, type KiValidation } from './store.js';
 import { escapeText, plainFsReason, quoted, safeJson } from './text.js';
@@ -102,9 +102,11 @@ async function main(argv: string[]): Promise<number> {
   switch (positionals[0]) {
     case 'list': {
       if (positionals.length > 1) throw new UsageError('"list" takes no slug.');
-      const items = await service.listKnowledgeItems(values.project);
+      const { items, skipped } = await service.listKnowledgeItemsReport(values.project);
       if (values.json) printJson(items);
       else if (items.length > 0) print(items.map((i) => [i.slug, i.projectName ?? '-', i.summary ?? '-'].map(escapeText).join('\t')).join('\n'));
+      const skippedLine = skippedNote(skipped);
+      if (skippedLine !== undefined) note(skippedLine);
       if (items.length === 0 && (await storeIsMissing(service.home))) note(noStoreNote(service.home));
       return 0;
     }

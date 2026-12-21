@@ -4,7 +4,7 @@
 import { Server } from '@modelcontextprotocol/sdk/server/index.js';
 import { StdioServerTransport } from '@modelcontextprotocol/sdk/server/stdio.js';
 import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { formatKnowledgeItem } from './format.js';
+import { formatKnowledgeItem, skippedNote } from './format.js';
 import { fileURLToPath } from 'node:url';
 import { deriveProjectName } from './project.js';
 import { APPROVAL_STATUSES, KiError, KiService, READER_MAX_FILE_BYTES, SLUG_PATTERN } from './store.js';
@@ -17,7 +17,8 @@ const MAX_ARTIFACT_BYTES = READER_MAX_FILE_BYTES;
 const TOOLS = [
     {
         name: 'list_knowledge_items',
-        description: 'Lists all knowledge items in the store: slug, summary and project. Items are shared across all projects; the project is an optional tag, and so is the filter.',
+        description: 'Lists all knowledge items in the store: slug, summary and project. Items are shared across all projects; the project is an optional tag, and so is the filter. ' +
+            'An empty list is normal: many users have no items, and nothing needs them. Folders that are not complete items are not listed; a second text then says how many.',
         inputSchema: {
             type: 'object',
             properties: {
@@ -89,7 +90,13 @@ async function callTool(service, name, args) {
     switch (name) {
         case 'list_knowledge_items': {
             const projectName = typeof args.projectName === 'string' ? args.projectName : undefined;
-            return text(safeJson(await service.listKnowledgeItems(projectName)));
+            const { items, skipped } = await service.listKnowledgeItemsReport(projectName);
+            const result = text(safeJson(items));
+            // A second text, so that the first stays plain JSON for a caller that parses it.
+            const skippedLine = skippedNote(skipped);
+            if (skippedLine !== undefined)
+                result.content.push({ type: 'text', text: skippedLine });
+            return result;
         }
         case 'read_knowledge_item': {
             const item = await service.readKnowledgeItem(args.slug);

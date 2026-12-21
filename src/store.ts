@@ -81,6 +81,12 @@ export interface KiListEntry {
   projectName?: string;
 }
 
+export interface KiListReport {
+  items: KiListEntry[];
+  /** Folders in the store that are not listed because they are not complete, readable items. `validate` says why. */
+  skipped: string[];
+}
+
 export interface MetadataCheck {
   errors: string[];
   warnings: string[];
@@ -322,16 +328,27 @@ export class KiService {
    * cannot be read or parsed is passed over; one with no summary is listed without one.
    */
   async listKnowledgeItems(projectName?: string): Promise<KiListEntry[]> {
-    const results: KiListEntry[] = [];
+    return (await this.listKnowledgeItemsReport(projectName)).items;
+  }
+
+  /**
+   * The same list, and the folders it passed over: a name that is not a slug, or a metadata.json that is missing or
+   * cannot be read or parsed. They are counted with or without `projectName`, as their project cannot be known.
+   */
+  async listKnowledgeItemsReport(projectName?: string): Promise<KiListReport> {
+    const items: KiListEntry[] = [];
+    const skipped: string[] = [];
     for (const slug of await this.itemFolders()) {
-      if (!isValidSlug(slug)) continue;
-      const metadata = await this.readMetadata(slug).catch(() => undefined);
-      if (metadata === undefined) continue;
+      const metadata = isValidSlug(slug) ? await this.readMetadata(slug).catch(() => undefined) : undefined;
+      if (metadata === undefined) {
+        skipped.push(slug);
+        continue;
+      }
       const project = typeof metadata.projectName === 'string' ? metadata.projectName : undefined;
       if (projectName && project !== projectName) continue;
-      results.push({ slug, summary: typeof metadata.summary === 'string' ? metadata.summary : undefined, projectName: project });
+      items.push({ slug, summary: typeof metadata.summary === 'string' ? metadata.summary : undefined, projectName: project });
     }
-    return results;
+    return { items, skipped };
   }
 
   /**
