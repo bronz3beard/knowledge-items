@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { hasCode, lstatIfThere } from './files.js';
+import { hasCode, lstatIfThere, storeNotAFolder } from './files.js';
 import { CLEAR_PREFIX, lockIsHeld } from './lock.js';
 import { parseJson, validateMetadata } from './metadata.js';
 import { assertSlug, isValidSlug } from './paths.js';
@@ -19,7 +19,7 @@ export async function validateKnowledgeItem(home, slug) {
     const done = () => ({ slug, ok: errors.length === 0, errors, warnings });
     const item = await lstatIfThere(itemDir, 'The store folder');
     if (item === undefined)
-        throw new KiError(`Knowledge item "${slug}" was not found.`);
+        throw (await storeNotAFolder(home)) ?? new KiError(`Knowledge item "${slug}" was not found.`);
     const inStore = (await fs.readdir(home)).sort();
     for (const name of inStore.filter((entry) => entry.startsWith(`${KEPT_PREFIX}${slug}.`))) {
         errors.push(`an update failed half-way and the item may be partly updated: the old copies are in ${name} in the store folder. Compare them with the item, then delete that folder`);

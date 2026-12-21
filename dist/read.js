@@ -3,7 +3,7 @@
 // and metadata.json last: a reader may see some new artifacts with the old metadata. See "Limits" in ARCHITECTURE.md.
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { hasCode, lstatIfThere } from './files.js';
+import { hasCode, lstatIfThere, storeNotAFolder } from './files.js';
 import { isRecord, parseJson } from './metadata.js';
 import { assertSlug, isValidSlug } from './paths.js';
 import { plainFsReason } from './text.js';
@@ -32,8 +32,9 @@ export async function readKnowledgeItem(home, slug) {
     assertSlug(slug);
     const metadata = await readMetadata(home, slug);
     if (metadata === undefined) {
-        if (await hasFolder(home, slug))
-            throw new KiError(noMetadataMessage(slug));
+        const why = await whyNoItem(home, slug);
+        if (why !== undefined)
+            throw why;
         return null;
     }
     const artifactsDir = path.join(home, slug, 'artifacts');
@@ -55,10 +56,22 @@ export async function itemFolders(home) {
         return entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort();
     }
     catch (error) {
+        const notAFolder = await storeNotAFolder(home);
+        if (notAFolder !== undefined)
+            throw notAFolder;
         if (hasCode(error, 'ENOENT'))
             return [];
         throw new KiError(`The store folder cannot be read (${plainFsReason(error)}).`);
     }
+}
+/**
+ * Why there is no item of `slug` to read: the store is not a folder, or the item's folder has no metadata.json.
+ * Undefined when the item is simply not there.
+ */
+export async function whyNoItem(home, slug) {
+    if (await hasFolder(home, slug))
+        return new KiError(noMetadataMessage(slug));
+    return storeNotAFolder(home);
 }
 /** The parsed metadata.json of an item; undefined when the item or the file is not there. */
 export async function readMetadata(home, slug) {

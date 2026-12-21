@@ -27,7 +27,7 @@ flowchart LR
 
 | Part       | File                 | What it does                                                        |
 | ---------- | -------------------- | ------------------------------------------------------------------- |
-| Store      | `KI_HOME`            | One folder per item. Default `~/.knowledge-items`. It need not exist: with no folder, every reader sees an empty store, and the first create makes it. |
+| Store      | `KI_HOME`            | One folder per item. Default `~/.knowledge-items`. It need not exist: with no folder, every reader sees an empty store, and the first create makes it. A file or a link to nothing at its path is reported by every call as "not a folder". |
 | Library    | `src/store.ts` and the files below it | List, read, create or update, approve, validate. Checks every slug. See "Inside the library". |
 | Copy       | `src/copy.ts`        | Copies items from folders the caller names into the store. One bad entry is reported and skipped, never fatal. Makes the store folder only when it has an item to copy. |
 | CLI        | `src/cli.ts`         | The library's calls as commands, with `--json`.                     |
@@ -60,7 +60,7 @@ flowchart TD
 | `types.ts`     | The shared types, the limits, `KiError`, and `StoreContext`.                |
 | `paths.ts`     | The store folder (`KI_HOME`), the slug rule and the artifact name rule.     |
 | `metadata.ts`  | Checks `metadata.json` and a caller's input. `validateMetadata` lives here. |
-| `files.ts`     | Small file calls every writer needs: place a file only if its name is free. |
+| `files.ts`     | Small file calls every writer needs: place a file only if its name is free, make the store folder, say when its path holds something else. |
 | `read.ts`      | List and read. A missing store is an empty list.                            |
 | `write.ts`     | Create or update one item under its lock, with the undo.                    |
 | `approve.ts`   | Set the approval of one item under its lock, with `write.ts`'s safe write.  |

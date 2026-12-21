@@ -1,4 +1,5 @@
 import { type Stats } from 'node:fs';
+import { KiError } from './types.js';
 /** True when `error` is a file-system error with one of these codes. */
 export declare const hasCode: (error: unknown, ...codes: string[]) => boolean;
 /** True when renaming a folder to `target` failed because `target` is already there. */
@@ -9,5 +10,12 @@ export declare function renameLostToExisting(error: unknown, target: string): Pr
  * source), an exclusive copy does the same.
  */
 export declare function placeIfFree(source: string, target: string): Promise<void>;
+/**
+ * The error to throw when something is at the store's path but it is not a folder: a file, or a link to nothing or
+ * to a file. Undefined when the store is a folder (or a link to one), or when nothing is there.
+ */
+export declare function storeNotAFolder(home: string): Promise<KiError | undefined>;
+/** Makes the store folder when it is not there. Throws a `KiError` that says why when it cannot be made. */
+export declare function makeStore(home: string): Promise<void>;
 /** lstat of an entry; undefined only when it is not there. No permission is an error, never "missing". */
 export declare function lstatIfThere(target: string, unreadable: string): Promise<Stats | undefined>;

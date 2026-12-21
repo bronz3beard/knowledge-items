@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { hasCode, placeIfFree, renameLostToExisting } from './files.js';
+import { hasCode, makeStore, placeIfFree, renameLostToExisting } from './files.js';
 import { locked } from './item-lock.js';
 import { checkInput, cleanApproval, isRecord, refusal, validateMetadata } from './metadata.js';
 import * as read from './read.js';
@@ -24,7 +24,7 @@ const sameFileMessage = (name: string, slug: string): string =>
 export async function upsertKnowledgeItem(ctx: StoreContext, input: UpsertKiInput): Promise<KnowledgeItem> {
   checkInput(input, ctx.nameKey);
   const approval = input.approval === undefined ? undefined : cleanApproval(input.approval);
-  await fs.mkdir(ctx.home, { recursive: true });
+  await makeStore(ctx.home);
   return locked(ctx, input.slug, () => upsertLocked(ctx, input, approval));
 }
 

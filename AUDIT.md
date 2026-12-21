@@ -47,12 +47,12 @@ ok: 38 files, identical
 
 [3/4] Run the tests
 ...
-ℹ tests 279
-ℹ pass 279
+ℹ tests 285
+ℹ pass 285
 ℹ fail 0
 
 [4/4] Scan the files for secrets, home paths and extra private words
-ok: 104 files, nothing found (0 extra private words checked)
+ok: 105 files, nothing found (0 extra private words checked)
 
 verify: all 4 checks passed
 ```
@@ -126,6 +126,7 @@ test/copy-robust.test.ts        the copy when an entry is bad
 test/reader-compat.test.ts      the format against a strict outside reader
 test/no-store.test.ts           no store folder: every call works, says why, and creates nothing
 test/skipped-items.test.ts      folders that are not complete items: left out of the list, and counted
+test/store-path.test.ts         a store path that holds a file or a link to nothing, or where the store cannot be made
 test/cli.test.ts                the command, run as a real process
 test/mcp-server.test.ts         the server, over real stdio with a real MCP client
 test/mcp-limits.test.ts         the server's size limits
@@ -167,7 +168,8 @@ network or git.
 | `scan.test.ts`           | The scripts hold no word list and no hash. Extra private words come from the environment variable or the words file, are counted in the output and never printed. Home paths of five shapes are found. The words file is in `.gitignore`. |
 | `reader-compat.test.ts`  | A strict outside reader, restated in the test, keeps both fixture items and items this library wrote: required `summary`, `projectName`, `updatedAt`; only `human-approved` counts as approved; `decision` survives; every item is a real folder and every file a regular file; a link at the store root is read, a link per item is refused.                                                                 |
 | `no-store.test.ts`       | With no store folder, `list` and `validate` print nothing on stdout, say on stderr that the folder does not exist yet, and exit 0; an empty store folder says nothing. The library lists nothing and reads nothing; `read`, `approve` and `validate` of one item say "not found", in the library and on the command line. The MCP tool lists no items, with no error. None of these makes a folder; the first create makes the store. |
-| `skipped-items.test.ts`  | Folders that are not complete items are named by `listKnowledgeItemsReport`. The command lists the good item and says on stderr how many folders it passed over, in the singular for one; the MCP tool gives the same line as a second text. A store with none says nothing. |
+| `skipped-items.test.ts`  | Folders that are not complete items are named by `listKnowledgeItemsReport`. The command lists the good item and says on stderr how many folders it passed over, in the singular for one, and to run the command line's `validate`; the MCP tool gives the count as a second text that says a person runs it. A store with none says nothing. |
+| `store-path.test.ts`     | A file, and a link to nothing, at the store's path: list, validate, read, approve and create each say that the store folder is not a folder. A file above the store's path: create says the store cannot be made and why. The command line gives the same message, and another `KI_HOME` works. `EEXIST` is given in plain words. |
 | `cli.test.ts`            | The command creates, lists, reads, approves and validates, as text and as JSON. Bad slugs give a plain message with no stack trace and exit code 1. An unknown command gives the usage text and exit code 2.                                                                                                                                         |
 | `mcp-server.test.ts`     | The server offers exactly the four tools. The tool text says that items are shared across all projects and that the project is an optional tag. A real client creates, lists, approves and reads an item. Bad slugs, a missing item, bad input and an unknown tool each give a plain error, and the server keeps running.                                                                                                                                 |
 | `spec.test.ts`           | The JSON Schema, the written spec, the README and the code agree on the required fields, the approval states and the slug rule. The version is the same in `package.json`, `package-lock.json`, the code and the changelog.                                                                                                                          |

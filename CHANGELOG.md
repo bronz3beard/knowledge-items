@@ -9,6 +9,11 @@ one.
   folder does not exist yet and that the first create makes it. They still
   exit with code 0, and stdout (also with `--json`) is unchanged.
 - A copy with nothing to copy no longer makes an empty store folder.
+- When the store's path holds a file or a link to nothing, every call says
+  that the store folder is not a folder, where `read`, `approve` and
+  `validate` of one item said "not found" (`readKnowledgeItem` returned
+  `null`) and a create gave a raw error code. A store folder that cannot be
+  made is named with the reason.
 - `readKnowledgeItem` now throws a `KiError` for a folder in the store that has
   no `metadata.json`, and says how to fix it, where it returned `null` as for
   an item that does not exist. `read` and `approve` on the command line and in

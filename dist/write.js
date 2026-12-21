@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { hasCode, placeIfFree, renameLostToExisting } from './files.js';
+import { hasCode, makeStore, placeIfFree, renameLostToExisting } from './files.js';
 import { locked } from './item-lock.js';
 import { checkInput, cleanApproval, isRecord, refusal, validateMetadata } from './metadata.js';
 import * as read from './read.js';
@@ -19,7 +19,7 @@ const sameFileMessage = (name, slug) => `The artifact name ${quoted(name)} is th
 export async function upsertKnowledgeItem(ctx, input) {
     checkInput(input, ctx.nameKey);
     const approval = input.approval === undefined ? undefined : cleanApproval(input.approval);
-    await fs.mkdir(ctx.home, { recursive: true });
+    await makeStore(ctx.home);
     return locked(ctx, input.slug, () => upsertLocked(ctx, input, approval));
 }
 async function upsertLocked(ctx, input, approval) {

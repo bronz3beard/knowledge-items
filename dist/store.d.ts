@@ -21,7 +21,8 @@ export declare class KiService {
     listKnowledgeItemsReport(projectName?: string): Promise<KiListReport>;
     /**
      * The item with its artifacts, or null when there is none of that slug. A folder without metadata.json is an
-     * error, not null: the person must learn that something is there. Links are never followed.
+     * error, not null: the person must learn that something is there. So is a store path that holds something other
+     * than a folder. Links are never followed.
      */
     readKnowledgeItem(slug: string): Promise<KnowledgeItem | null>;
     /**

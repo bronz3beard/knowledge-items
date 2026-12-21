@@ -11,7 +11,7 @@ import * as write from './write.js';
 export async function setApproval(ctx: StoreContext, { slug, status, by }: { slug: string; status: ApprovalStatus; by?: string }): Promise<void> {
   assertSlug(slug);
   const approval = cleanApproval({ status, by });
-  const notFound = async (): Promise<KiError> => new KiError((await read.hasFolder(ctx.home, slug)) ? read.noMetadataMessage(slug) : `Knowledge item "${slug}" was not found.`);
+  const notFound = async (): Promise<KiError> => (await read.whyNoItem(ctx.home, slug)) ?? new KiError(`Knowledge item "${slug}" was not found.`);
   // Looked up before the lock too: without an item there may be no store folder to hold a lock.
   if ((await read.readMetadata(ctx.home, slug)) === undefined) throw await notFound();
   await locked(ctx, slug, async () => {

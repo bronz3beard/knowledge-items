@@ -38,6 +38,7 @@ export function plainFsReason(error: unknown): string {
   if (code === 'ENOENT') return 'not found';
   if (code === 'EISDIR') return 'it is a folder';
   if (code === 'ENOTDIR') return 'not a folder';
+  if (code === 'EEXIST') return 'something is already there';
   if (code === 'ENOSPC') return 'the disk is full';
   return typeof code === 'string' ? `error ${code}` : 'unknown error';
 }
