@@ -6,7 +6,8 @@ import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { formatKnowledgeItem, skippedNote } from './format.js';
 import { deriveProjectName } from './project.js';
-import { KiError, KiService, resolveKiHome } from './store.js';
+import { KiService, resolveKiHome } from './store.js';
+import { KiError } from './types.js';
 import { escapeText, plainFsReason, quoted, safeJson } from './text.js';
 import { VERSION } from './version.js';
 const USAGE = `Usage: knowledge-items <command> [options]

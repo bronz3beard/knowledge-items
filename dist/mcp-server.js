@@ -7,7 +7,8 @@ import { CallToolRequestSchema, ListToolsRequestSchema } from '@modelcontextprot
 import { formatKnowledgeItem, skippedNote } from './format.js';
 import { fileURLToPath } from 'node:url';
 import { deriveProjectName } from './project.js';
-import { APPROVAL_STATUSES, KiError, KiService, READER_MAX_FILE_BYTES, SLUG_PATTERN } from './store.js';
+import { KiService } from './store.js';
+import { APPROVAL_STATUSES, KiError, READER_MAX_FILE_BYTES, SLUG_PATTERN } from './types.js';
 import { escapeText, plainFsReason, quoted, safeJson } from './text.js';
 import { VERSION } from './version.js';
 const SLUG_HELP = 'lowercase letters, digits and hyphens, at most 100 characters';

@@ -1,5 +1,6 @@
-export { APPROVAL_STATUSES, KiError, KiService, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, REQUIRED_FIELDS, SLUG_PATTERN, assertSlug, isValidSlug, resolveKiHome, validateMetadata, } from './store.js';
-export type { ApprovalStatus, KiApproval, KiArtifact, KiListEntry, KiListReport, KiMetadata, KiServiceOptions, KiValidation, KnowledgeItem, MetadataCheck, UpsertKiInput, } from './store.js';
+export { APPROVAL_STATUSES, KiError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, REQUIRED_FIELDS, SLUG_PATTERN } from './types.js';
+export { KiService, assertSlug, isValidSlug, resolveKiHome, validateMetadata } from './store.js';
+export type { ApprovalStatus, KiApproval, KiArtifact, KiListEntry, KiListReport, KiMetadata, KiServiceOptions, KiValidation, KnowledgeItem, MetadataCheck, UpsertKiInput, } from './types.js';
 export { copyItemsFromRoots, formatCopyReport } from './copy.js';
 export type { CopyOptions, CopyReport } from './copy.js';
 export { formatKnowledgeItem } from './format.js';

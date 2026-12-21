@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { escapeText, plainFsReason } from './text.js';
-import { KiService, TEMP_PREFIX, isValidSlug, renameLostToExisting, resolveKiHome } from './store.js';
+import { KiService, isValidSlug, renameLostToExisting, resolveKiHome } from './store.js';
+import { TEMP_PREFIX } from './types.js';
 
 export interface CopyOptions {
   /** Folders that hold item folders, in the order to read them. One that does not exist is passed over. */

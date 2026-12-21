@@ -7,7 +7,8 @@ import { CallToolRequestSchema, ListToolsRequestSchema, type CallToolResult, typ
 import { formatKnowledgeItem, skippedNote } from './format.js';
 import { fileURLToPath } from 'node:url';
 import { deriveProjectName } from './project.js';
-import { APPROVAL_STATUSES, KiError, KiService, READER_MAX_FILE_BYTES, SLUG_PATTERN, type ApprovalStatus, type UpsertKiInput } from './store.js';
+import { KiService } from './store.js';
+import { APPROVAL_STATUSES, KiError, READER_MAX_FILE_BYTES, SLUG_PATTERN, type ApprovalStatus, type UpsertKiInput } from './types.js';
 import { escapeText, plainFsReason, quoted, safeJson } from './text.js';
 import { VERSION } from './version.js';
 

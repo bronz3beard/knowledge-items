@@ -1,4 +1,4 @@
-import type { KnowledgeItem } from './store.js';
+import type { KnowledgeItem } from './types.js';
 import { escapeBlock, escapeText as oneLine } from './text.js';
 
 /** A fence of backticks longer than any run of backticks in the content, so the content cannot close it. */
