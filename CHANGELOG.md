@@ -35,6 +35,10 @@ one.
 - A link in the store folder, which is never read as an item, is now counted
   by the list as passed over and reported by `validate` of every item ("the
   item is a link, not a folder"), where both left it out without a word.
+- `validate` says what to do when an item, or its `metadata.json`, is a link
+  (replace the link with what it points to, or delete it) or not the kind of
+  entry it should be (move it out, or delete it), and when `metadata.json` is
+  missing (create the item again with the same slug, or delete its folder).
 - The README is now a user guide: what an item is, why use one, where the
   store is and how to move it, how to work with no items, a first item step by
   step, approving, deleting, and how these items differ from Antigravity's.

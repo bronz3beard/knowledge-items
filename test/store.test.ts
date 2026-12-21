@@ -280,7 +280,7 @@ describe('an item that is a link', () => {
     await assert.rejects(service.upsertKnowledgeItem({ slug: 'linked', summary: 'changed', artifacts: [] }), refused);
     await assert.rejects(service.setApproval('linked', 'draft'), refused);
     assert.equal(readJson(path.join(elsewhere, 'linked', 'metadata.json')).summary, 'outside');
-    assert.deepEqual((await service.validateKnowledgeItem('linked')).errors, ['the item is a link, not a folder']);
+    assert.deepEqual((await service.validateKnowledgeItem('linked')).errors, ['the item is a link, not a folder. Replace the link with the folder it points to, or delete the link']);
   });
 
   it('is counted as passed over by a list, and reported by validate of every item', async () => {
@@ -293,7 +293,7 @@ describe('an item that is a link', () => {
       (await service.validateAll()).map((r) => [r.slug, r.errors]),
       [
         ['good', []],
-        ['linked', ['the item is a link, not a folder']],
+        ['linked', ['the item is a link, not a folder. Replace the link with the folder it points to, or delete the link']],
       ]
     );
   });
@@ -363,7 +363,7 @@ describe('validating', () => {
 
     const none = await service.validateKnowledgeItem('no-metadata');
     assert.equal(none.ok, false);
-    assert.deepEqual(none.errors, ['metadata.json is missing']);
+    assert.deepEqual(none.errors, ['metadata.json is missing. Create the item again with the same slug to add one, or delete its folder']);
 
     const wrong = await service.validateKnowledgeItem('wrong-types');
     assert.equal(wrong.ok, false);

@@ -7,6 +7,12 @@ import { assertSlug, isValidSlug } from './paths.js';
 import * as read from './read.js';
 import { plainFsReason } from './text.js';
 import { KEPT_PREFIX, KiError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, TEMP_PREFIX } from './types.js';
+/** What validate says about a link, or an entry of the wrong kind, where a folder or a file should be: with the way out. */
+function wrongEntry({ what, entry, kind, inside }) {
+    if (entry.isSymbolicLink())
+        return `${what} is a link, not a ${kind}. Replace the link with the ${kind === 'folder' ? 'folder' : 'file'} it points to, or delete the link`;
+    return `${what} is not a ${kind}. Move it out of ${inside}, or delete it`;
+}
 /**
  * `KiService.validateKnowledgeItem`: the item's folder, metadata.json and artifacts against format v1, and what a
  * failed or killed update left for it in the store root. A problem is reported, never fixed.
@@ -50,7 +56,7 @@ export async function validateKnowledgeItem(home, slug) {
         errors.push(`an update of this item was stopped in the middle: the old copies of the artifacts it had replaced are in ${name}/old in the store folder. Compare them with the item, then delete ${name}`);
     }
     if (!item.isDirectory()) {
-        errors.push(item.isSymbolicLink() ? 'the item is a link, not a folder' : 'the item is not a folder');
+        errors.push(wrongEntry({ what: 'the item', entry: item, kind: 'folder', inside: 'the store folder' }));
         return done();
     }
     let meta;
@@ -64,9 +70,9 @@ export async function validateKnowledgeItem(home, slug) {
         }
     }
     if (meta === undefined)
-        errors.push('metadata.json is missing');
+        errors.push('metadata.json is missing. Create the item again with the same slug to add one, or delete its folder');
     else if (!meta.isFile())
-        errors.push('metadata.json is not a regular file');
+        errors.push(wrongEntry({ what: 'metadata.json', entry: meta, kind: 'regular file', inside: "the item's folder" }));
     else {
         const text = await fs.readFile(path.join(itemDir, 'metadata.json'), 'utf8').catch((error) => {
             errors.push(`metadata.json cannot be read (${plainFsReason(error)})`);
