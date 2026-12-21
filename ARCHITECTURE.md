@@ -27,11 +27,52 @@ flowchart LR
 
 | Part       | File                 | What it does                                                        |
 | ---------- | -------------------- | ------------------------------------------------------------------- |
-| Store      | `KI_HOME`            | One folder per item. Default `~/.knowledge-items`.                  |
-| Library    | `src/store.ts`       | List, read, create or update, approve, validate. Checks every slug. |
-| Copy       | `src/copy.ts`        | Copies items from folders the caller names into the store. One bad entry is reported and skipped, never fatal. |
+| Store      | `KI_HOME`            | One folder per item. Default `~/.knowledge-items`. It need not exist: with no folder, every reader sees an empty store, and the first create makes it. |
+| Library    | `src/store.ts` and the files below it | List, read, create or update, approve, validate. Checks every slug. See "Inside the library". |
+| Copy       | `src/copy.ts`        | Copies items from folders the caller names into the store. One bad entry is reported and skipped, never fatal. Makes the store folder only when it has an item to copy. |
 | CLI        | `src/cli.ts`         | The library's calls as commands, with `--json`.                     |
 | MCP server | `src/mcp-server.ts`  | The library's calls as four MCP tools, over stdio.                  |
+
+## Inside the library
+
+`KiService` in `src/store.ts` is the library's front. Each of its methods is one
+line that hands the call to the file that does that job. The files below it
+share one `StoreContext`: the store folder, the clock, the name rule of the
+disk and the lock settings.
+
+```mermaid
+flowchart TD
+  service["store.ts<br/>KiService"] --> read["read.ts<br/>list, read"]
+  service --> write["write.ts<br/>create or update"]
+  service --> approve["approve.ts<br/>set the approval"]
+  service --> validate["validate.ts<br/>check items and leftovers"]
+  approve --> write
+  approve --> itemlock
+  write --> itemlock["item-lock.ts<br/>hold an item's lock"]
+  itemlock --> lock["lock.ts<br/>the lock folder"]
+  validate --> lock
+  write --> metadata["metadata.ts<br/>check metadata and input"]
+  validate --> metadata
+```
+
+| File           | Its one job                                                                 |
+| -------------- | --------------------------------------------------------------------------- |
+| `types.ts`     | The shared types, the limits, `KiError`, and `StoreContext`.                |
+| `paths.ts`     | The store folder (`KI_HOME`), the slug rule and the artifact name rule.     |
+| `metadata.ts`  | Checks `metadata.json` and a caller's input. `validateMetadata` lives here. |
+| `files.ts`     | Small file calls every writer needs: place a file only if its name is free. |
+| `read.ts`      | List and read. A missing store is an empty list.                            |
+| `write.ts`     | Create or update one item under its lock, with the undo.                    |
+| `approve.ts`   | Set the approval of one item under its lock, with `write.ts`'s safe write.  |
+| `item-lock.ts` | Takes an item's lock around a write and turns lock errors into messages.    |
+| `lock.ts`      | The lock folder itself: take it, wait, give it back, clear a dead one.      |
+| `validate.ts`  | Checks items and reports what a crash left in the store.                    |
+| `text.ts`      | The one escaping function for text printed to a person or a model.          |
+| `format.ts`    | The plain text of `read`, and the note about folders that are not items.    |
+
+The split follows the jobs, not the size: a change to how items are read
+touches `read.ts` and nothing that writes. Only `src/index.ts` is the public
+surface; the files above are internal and may move.
 
 ## Who calls it
 

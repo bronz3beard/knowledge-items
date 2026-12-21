@@ -43,16 +43,16 @@ Expected output, shortened (the test lines in the middle are left out):
 ok
 
 [2/4] Compare the fresh compile with dist/
-ok: 20 files, identical
+ok: 38 files, identical
 
 [3/4] Run the tests
 ...
-ℹ tests 264
-ℹ pass 264
+ℹ tests 279
+ℹ pass 279
 ℹ fail 0
 
 [4/4] Scan the files for secrets, home paths and extra private words
-ok: 75 files, nothing found (0 extra private words checked)
+ok: 104 files, nothing found (0 extra private words checked)
 
 verify: all 4 checks passed
 ```
@@ -65,11 +65,11 @@ exits with 1.
 
 ```text
 .gitignore                      node_modules and build scratch; dist/ is NOT ignored
-ARCHITECTURE.md                 the diagram, the four rules, the lock, the limits, what it does not do
+ARCHITECTURE.md                 the diagrams, the library's files, the four rules, the lock, the limits, what it does not do
 AUDIT.md                        this file
-CHANGELOG.md                    the 1.0.0 entry
+CHANGELOG.md                    the Unreleased and 1.0.0 entries
 LICENSE                         MIT
-README.md                       what it is, the store, how to connect and use it
+README.md                       the user guide: what an item is, the store, a first item, how to connect and use it
 package.json                    name, version, entry points, three scripts, one direct runtime dependency
 package-lock.json               exact versions of every dependency
 tsconfig.json                   compiler settings for dist/
@@ -80,7 +80,16 @@ spec/metadata.schema.json       the same as a JSON Schema
 
 src/index.ts                    what the library exports
 src/project.ts                  the project name of a folder
-src/store.ts                    the store: slug check, list, read, create or update, approve, validate
+src/store.ts                    KiService: the library's front, one line per call into the files below
+src/types.ts                    the shared types, the limits, KiError
+src/paths.ts                    the store folder (KI_HOME), the slug and artifact name rules
+src/metadata.ts                 checks of metadata.json and of a caller's input
+src/files.ts                    small file calls the writers share
+src/read.ts                     list and read
+src/write.ts                    create or update one item, with the undo
+src/approve.ts                  set the approval of one item
+src/item-lock.ts                a write under the item's lock, and the lock's refusal messages
+src/validate.ts                 checks items and reports what a crash left
 src/copy.ts                     copies items from folders the caller names into the store
 src/format.ts                   an item as text, for the CLI and the MCP server
 src/cli.ts                      the knowledge-items command
@@ -89,7 +98,7 @@ src/lock.ts                     the per-item lock for writers
 src/text.ts                     the one escaping function for text output, safe JSON, and plain words for file errors
 src/version.ts                  the version number, for --version and the MCP handshake
 
-dist/*.js, dist/*.d.ts          src/ compiled by tsc: 10 .js and 10 .d.ts files, nothing else
+dist/*.js, dist/*.d.ts          src/ compiled by tsc: 19 .js and 19 .d.ts files, nothing else
 
 scripts/clean.mjs               removes a build folder before a build
 scripts/verify.mjs              the one command above
@@ -115,6 +124,8 @@ test/failed-update.test.ts      an update that fails half-way leaves the item as
 test/copy.test.ts               the copy from other folders
 test/copy-robust.test.ts        the copy when an entry is bad
 test/reader-compat.test.ts      the format against a strict outside reader
+test/no-store.test.ts           no store folder: every call works, says why, and creates nothing
+test/skipped-items.test.ts      folders that are not complete items: left out of the list, and counted
 test/cli.test.ts                the command, run as a real process
 test/mcp-server.test.ts         the server, over real stdio with a real MCP client
 test/mcp-limits.test.ts         the server's size limits
@@ -134,8 +145,8 @@ network or git.
 
 | Test file                | What it proves                                                                                                                                                                                                                                                                                                                                   |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `store.test.ts`          | `KI_HOME` overrides the default; a relative `KI_HOME` is refused. A new item is written byte for byte like the fixture. An update keeps `decision`, unknown fields, and known fields it was not given. A list without a filter holds the items of every project and of none. `../x`, `Bad_Slug` and five more bad slugs are refused in every call and write nothing. Artifact names cannot leave the folder. Links are not followed. No temp entry is left behind. Four creates of one slug at once leave one whole item. Approval and validation behave as documented. |
-| `copy.test.ts`           | Items are copied from every folder given. Plain files are skipped. An incomplete item is copied byte for byte and counted. A slug already in the store is never overwritten, and is named when it differs. A second run copies nothing. Three runs at once leave one whole copy of each item, each copied by exactly one run. The sources are unchanged. Links and bad folder names are skipped and reported. |
+| `store.test.ts`          | `KI_HOME` overrides the default; a relative `KI_HOME` is refused. A new item is written byte for byte like the fixture. An update keeps `decision`, unknown fields, and known fields it was not given. A list without a filter holds the items of every project and of none. `../x`, `Bad_Slug` and five more bad slugs are refused in every call and write nothing. Artifact names cannot leave the folder. Links are not followed. No temp entry is left behind. Four creates of one slug at once leave one whole item. Approval and validation behave as documented. An item folder with no `metadata.json` is reported as that, not as "not found", by read and approve, and a create fills it in. |
+| `copy.test.ts`           | Items are copied from every folder given. Plain files are skipped. An incomplete item is copied byte for byte and counted. A slug already in the store is never overwritten, and is named when it differs. A second run copies nothing. Three runs at once leave one whole copy of each item, each copied by exactly one run. The sources are unchanged. Links and bad folder names are skipped and reported. A run with nothing to copy makes no store folder. |
 | `guards.test.ts`         | A relative store folder is refused. `--help` prints whatever `KI_HOME` holds. A write never stores metadata that `validate` rejects: wrong-typed approval fields are refused, and an update on an item with other broken fields stops and names them. Artifact names with invisible or direction-changing characters are refused. `validate` warns on more than 50 `.md` artifacts and on files over 256 KB. The schema promises no stricter date format than the code checks. |
 | `older-items.test.ts`    | A `createdAt` that is a bare date, free text or a number is kept as it is by an update and by an approval, and `validate` warns. What an update still refuses (`tags` as a string, `references` or `projectName` null, an unusable approval) is named with the way out. An approval never writes metadata that `validate` reports as an error. |
 | `artifact-names.test.ts` | `A.md` with `a.md`, and a composed name with its decomposed twin, are refused in one call. A new name that collides with a different existing file is refused and that file is kept. Names with spaces at either end, a lone surrogate, blank-looking fillers or variation selectors are refused; ordinary names in any script pass. Pairs only a full case fold joins (`ß` with `SS`, the `fi` ligature with `fi`, final sigma with sigma) are refused in one call and across two calls, and the first file keeps its text. With the name rule switched off, two names that land on one file are still refused and the item is left as it was. Characters a display leaves out by default are refused. |
@@ -155,6 +166,8 @@ network or git.
 | `mcp-text.test.ts`       | With a project name (from a `package.json`), a stored summary, approver and reference that hold a line break, a tab, a bidi override and a zero-width space: the success lines of create and approve stay one line; `read` has one `Approval:` line; `list` is JSON with the same values and no raw format character, line separator or paragraph separator (the wider set is checked in `text-output.test.ts`); nine error paths (bad slug, bad name, big artifact, duplicate name, bad status, missing item, unknown tool) each stay one line. |
 | `scan.test.ts`           | The scripts hold no word list and no hash. Extra private words come from the environment variable or the words file, are counted in the output and never printed. Home paths of five shapes are found. The words file is in `.gitignore`. |
 | `reader-compat.test.ts`  | A strict outside reader, restated in the test, keeps both fixture items and items this library wrote: required `summary`, `projectName`, `updatedAt`; only `human-approved` counts as approved; `decision` survives; every item is a real folder and every file a regular file; a link at the store root is read, a link per item is refused.                                                                 |
+| `no-store.test.ts`       | With no store folder, `list` and `validate` print nothing on stdout, say on stderr that the folder does not exist yet, and exit 0; an empty store folder says nothing. The library lists nothing and reads nothing; `read`, `approve` and `validate` of one item say "not found", in the library and on the command line. The MCP tool lists no items, with no error. None of these makes a folder; the first create makes the store. |
+| `skipped-items.test.ts`  | Folders that are not complete items are named by `listKnowledgeItemsReport`. The command lists the good item and says on stderr how many folders it passed over, in the singular for one; the MCP tool gives the same line as a second text. A store with none says nothing. |
 | `cli.test.ts`            | The command creates, lists, reads, approves and validates, as text and as JSON. Bad slugs give a plain message with no stack trace and exit code 1. An unknown command gives the usage text and exit code 2.                                                                                                                                         |
 | `mcp-server.test.ts`     | The server offers exactly the four tools. The tool text says that items are shared across all projects and that the project is an optional tag. A real client creates, lists, approves and reads an item. Bad slugs, a missing item, bad input and an unknown tool each give a plain error, and the server keeps running.                                                                                                                                 |
 | `spec.test.ts`           | The JSON Schema, the written spec, the README and the code agree on the required fields, the approval states and the slug rule. The version is the same in `package.json`, `package-lock.json`, the code and the changelog.                                                                                                                          |
@@ -211,4 +224,4 @@ Read the diff yourself before the first push.
    reads like real project data.
 10. **What it never does**: no network, no telemetry, no keys. To confirm,
     search `src/` for `http`, `fetch` and `process.env`. The only hit is
-    `process.env` in `resolveKiHome`, which reads `KI_HOME`.
+    `process.env` in `resolveKiHome` (`src/paths.ts`), which reads `KI_HOME`.

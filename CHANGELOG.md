@@ -1,5 +1,30 @@
 # Changelog
 
+## Unreleased
+
+Items stay optional: everything works with no store folder and with an empty
+one.
+
+- `list` and `validate` on the command line say on stderr that the store
+  folder does not exist yet and that the first create makes it. They still
+  exit with code 0, and stdout (also with `--json`) is unchanged.
+- A copy with nothing to copy no longer makes an empty store folder.
+- `readKnowledgeItem` now throws a `KiError` for a folder in the store that has
+  no `metadata.json`, and says how to fix it, where it returned `null` as for
+  an item that does not exist. `read` and `approve` on the command line and in
+  the MCP server show the same message.
+- New: `KiService.listKnowledgeItemsReport` returns the items and the slugs of
+  the folders that are not complete items (type `KiListReport`). `list` on the
+  command line says on stderr how many folders it left out; the MCP tool says
+  it in a second text block. The MCP tool's description says that an empty
+  list is normal.
+- The README is now a user guide: what an item is, why use one, where the
+  store is and how to move it, how to work with no items, a first item step by
+  step, approving, deleting, and how these items differ from Antigravity's.
+- `src/store.ts` is split into one file per job; see "Inside the library" in
+  `ARCHITECTURE.md`. The split changes no export and no behaviour.
+- Every exported function and type has a JSDoc comment.
+
 ## 1.0.0
 
 First release.
