@@ -13,8 +13,8 @@ import { KEPT_PREFIX, KiError, TEMP_PREFIX } from './types.js';
 const notRegularMessage = (name, slug) => `The artifact ${quoted(name)} cannot be written: artifacts/${escapeText(name)} in "${slug}" is not a regular file.`;
 const sameFileMessage = (name, slug) => `The artifact name ${quoted(name)} is the same file as an existing file of "${slug}" on this file system. Use that file's exact name to replace it, or another name.`;
 /**
- * Creates the item, or updates it. An update merges: every metadata field the input does not give is kept as it
- * is, known or not, and artifacts the input does not name stay in place. The whole call holds the item's lock.
+ * `KiService.upsertKnowledgeItem`. The input is checked before the store folder is made, so a bad call creates
+ * nothing. The store folder is made here, by the first create, because the lock lives in it.
  */
 export async function upsertKnowledgeItem(ctx, input) {
     checkInput(input, ctx.nameKey);
@@ -123,6 +123,7 @@ async function replaceInPlace(ctx, o) {
             await fs.rm(temp, { recursive: true, force: true });
     }
 }
+/** Refuses to write into an item whose folder, or whose `artifacts` entry, is a link or a file: it is not ours to follow. */
 export async function assertRealFolder(ctx, dir, slug) {
     for (const target of [dir, path.join(dir, 'artifacts')]) {
         const st = await fs.lstat(target).catch(() => undefined);
@@ -209,7 +210,10 @@ async function stageArtifacts(dir, artifacts) {
         throw new KiError('Two of the artifact names are the same file on this file system, so nothing was written. Use names that differ more.');
     }
 }
-/** Writes a temp file in the store root, then renames it over `target`. */
+/**
+ * Writes a temp file in the store root, then renames it over `target`. A rename replaces a file in one step, so a
+ * reader sees the old text or the new one. The temp name is new each time (`wx` refuses one that is there).
+ */
 export async function writeFileAtomic(ctx, target, text) {
     const temp = path.join(ctx.home, `${TEMP_PREFIX}${randomUUID()}`);
     try {

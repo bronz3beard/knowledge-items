@@ -19,10 +19,12 @@ export function assertAbsoluteHome(home: unknown): asserts home is string {
   throw new KiError(`The store folder must be an absolute path, but it is ${escapeText(JSON.stringify(home) ?? String(home))}.`);
 }
 
+/** True when `slug` matches `SLUG_PATTERN`, so it can be joined to the store folder safely. */
 export function isValidSlug(slug: unknown): slug is string {
   return typeof slug === 'string' && SLUG_PATTERN.test(slug);
 }
 
+/** Throws a `KiError` that says what a slug may hold, unless `slug` is valid. Every call checks its slug first. */
 export function assertSlug(slug: unknown): asserts slug is string {
   if (isValidSlug(slug)) return;
   throw new KiError(`Not a valid slug: ${quoted(slug)}. Use lowercase letters, digits and hyphens, starting with a letter or digit, at most 100 characters.`);
@@ -35,6 +37,10 @@ export function assertSlug(slug: unknown): asserts slug is string {
  */
 const BAD_NAME_CHARACTERS = /[/\\\p{Cc}\p{Cs}\p{Cf}\p{Zl}\p{Zp}\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\u115F\u1160\u2800\u3164\uFFA0\p{Variation_Selector}\p{Default_Ignorable_Code_Point}]/u;
 
+/**
+ * Throws a `KiError` unless `name` is a plain file name: not empty, not `.` or `..`, no space at either end, none of
+ * `BAD_NAME_CHARACTERS` (a slash among them, so no folder part), at most 255 bytes (the usual limit of a name on disk).
+ */
 export function assertArtifactName(name: unknown): asserts name is string {
   const ok =
     typeof name === 'string' &&

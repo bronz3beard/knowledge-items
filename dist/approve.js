@@ -6,7 +6,7 @@ import { assertSlug } from './paths.js';
 import * as read from './read.js';
 import { KiError } from './types.js';
 import * as write from './write.js';
-/** Sets the approval record of an item. Every other field is kept. The call holds the item's lock. */
+/** `KiService.setApproval`. The record is replaced whole, `updatedAt` is set, and every other field is kept. */
 export async function setApproval(ctx, { slug, status, by }) {
     assertSlug(slug);
     const approval = cleanApproval({ status, by });

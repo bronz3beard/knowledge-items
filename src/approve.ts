@@ -7,7 +7,7 @@ import * as read from './read.js';
 import { KiError, type ApprovalStatus, type StoreContext } from './types.js';
 import * as write from './write.js';
 
-/** Sets the approval record of an item. Every other field is kept. The call holds the item's lock. */
+/** `KiService.setApproval`. The record is replaced whole, `updatedAt` is set, and every other field is kept. */
 export async function setApproval(ctx: StoreContext, { slug, status, by }: { slug: string; status: ApprovalStatus; by?: string }): Promise<void> {
   assertSlug(slug);
   const approval = cleanApproval({ status, by });

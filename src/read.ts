@@ -8,13 +8,11 @@ import { assertSlug, isValidSlug } from './paths.js';
 import { plainFsReason } from './text.js';
 import { KiError, type KiArtifact, type KiListEntry, type KiListReport, type KiMetadata, type KnowledgeItem } from './types.js';
 
+/** What read and approve say for an item folder with no metadata.json, with the two ways to fix it. */
 export const noMetadataMessage = (slug: string): string =>
   `Knowledge item "${slug}" has no metadata.json, so it is not a complete item. Create it again with the same slug to add one, or delete its folder.`;
 
-/**
- * The same list, and the folders it passed over: a name that is not a slug, or a metadata.json that is missing or
- * cannot be read or parsed. They are counted with or without `projectName`, as their project cannot be known.
- */
+/** `KiService.listKnowledgeItemsReport` on the store in `home`. A folder that cannot be read as an item is skipped, not fatal. */
 export async function listKnowledgeItemsReport(home: string, projectName?: string): Promise<KiListReport> {
   const items: KiListEntry[] = [];
   const skipped: string[] = [];
@@ -31,10 +29,7 @@ export async function listKnowledgeItemsReport(home: string, projectName?: strin
   return { items, skipped };
 }
 
-/**
- * The item with its artifacts, or null when there is none of that slug. A folder without metadata.json is an
- * error, not null: the person must learn that something is there. Links are never followed.
- */
+/** `KiService.readKnowledgeItem` on the store in `home`. */
 export async function readKnowledgeItem(home: string, slug: string): Promise<KnowledgeItem | null> {
   assertSlug(slug);
   const metadata = await readMetadata(home, slug);

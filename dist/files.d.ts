@@ -1,4 +1,5 @@
 import { type Stats } from 'node:fs';
+/** True when `error` is a file-system error with one of these codes. */
 export declare const hasCode: (error: unknown, ...codes: string[]) => boolean;
 /** True when renaming a folder to `target` failed because `target` is already there. */
 export declare function renameLostToExisting(error: unknown, target: string): Promise<boolean>;

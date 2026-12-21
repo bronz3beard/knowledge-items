@@ -1,5 +1,5 @@
 import { type ApprovalStatus, type StoreContext } from './types.js';
-/** Sets the approval record of an item. Every other field is kept. The call holds the item's lock. */
+/** `KiService.setApproval`. The record is replaced whole, `updatedAt` is set, and every other field is kept. */
 export declare function setApproval(ctx: StoreContext, { slug, status, by }: {
     slug: string;
     status: ApprovalStatus;

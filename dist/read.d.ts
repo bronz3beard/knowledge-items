@@ -1,14 +1,9 @@
 import { type KiListReport, type KnowledgeItem } from './types.js';
+/** What read and approve say for an item folder with no metadata.json, with the two ways to fix it. */
 export declare const noMetadataMessage: (slug: string) => string;
-/**
- * The same list, and the folders it passed over: a name that is not a slug, or a metadata.json that is missing or
- * cannot be read or parsed. They are counted with or without `projectName`, as their project cannot be known.
- */
+/** `KiService.listKnowledgeItemsReport` on the store in `home`. A folder that cannot be read as an item is skipped, not fatal. */
 export declare function listKnowledgeItemsReport(home: string, projectName?: string): Promise<KiListReport>;
-/**
- * The item with its artifacts, or null when there is none of that slug. A folder without metadata.json is an
- * error, not null: the person must learn that something is there. Links are never followed.
- */
+/** `KiService.readKnowledgeItem` on the store in `home`. */
 export declare function readKnowledgeItem(home: string, slug: string): Promise<KnowledgeItem | null>;
 /** Names of the real folders in the store root, sorted. Dot names (temp entries) and links are left out. */
 export declare function itemFolders(home: string): Promise<string[]>;

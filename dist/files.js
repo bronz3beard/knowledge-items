@@ -4,6 +4,7 @@ import { constants as fsConstants } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import { plainFsReason } from './text.js';
 import { KiError } from './types.js';
+/** True when `error` is a file-system error with one of these codes. */
 export const hasCode = (error, ...codes) => codes.includes(error?.code ?? '');
 /** True when renaming a folder to `target` failed because `target` is already there. */
 export async function renameLostToExisting(error, target) {

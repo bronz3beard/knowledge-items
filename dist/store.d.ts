@@ -1,7 +1,13 @@
 import type { ApprovalStatus, KiListEntry, KiListReport, KiServiceOptions, KiValidation, KnowledgeItem, UpsertKiInput } from './types.js';
+/**
+ * The library: list, read, create or update, approve and validate the items in one store folder. Making one touches
+ * no disk, and no call makes the store folder except a create. A store folder that is not there reads as empty.
+ */
 export declare class KiService {
+    /** The store folder, absolute. */
     readonly home: string;
     private readonly ctx;
+    /** Throws a `KiError` when `options.home`, or `KI_HOME` when it is used, is not an absolute path. */
     constructor(options?: KiServiceOptions);
     /**
      * Every readable item, sorted by slug; only those of `projectName` when it is given. An item whose metadata.json

@@ -12,10 +12,16 @@ import type { ApprovalStatus, KiListEntry, KiListReport, KiServiceOptions, KiVal
 import * as validate from './validate.js';
 import * as write from './write.js';
 
+/**
+ * The library: list, read, create or update, approve and validate the items in one store folder. Making one touches
+ * no disk, and no call makes the store folder except a create. A store folder that is not there reads as empty.
+ */
 export class KiService {
+  /** The store folder, absolute. */
   readonly home: string;
   private readonly ctx: StoreContext;
 
+  /** Throws a `KiError` when `options.home`, or `KI_HOME` when it is used, is not an absolute path. */
   constructor(options: KiServiceOptions = {}) {
     this.home = options.home ?? resolveKiHome();
     assertAbsoluteHome(this.home);

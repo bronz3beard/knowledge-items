@@ -3,6 +3,7 @@ import { assertArtifactName, assertSlug } from './paths.js';
 import { quoted } from './text.js';
 import { APPROVAL_STATUSES, KiError, type ApprovalStatus, type KiApproval, type MetadataCheck, type UpsertKiInput } from './types.js';
 
+/** A plain object: not null, not an array. JSON objects from disk and call inputs are checked with it. */
 export const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isStringList = (value: unknown): value is string[] => Array.isArray(value) && value.every((v) => typeof v === 'string');
 const isIsoTime = (value: unknown): boolean => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
@@ -38,6 +39,10 @@ export function cleanApproval(approval: unknown): KiApproval {
   return { status: approval.status as ApprovalStatus, by, timestamp: approval.timestamp as string | undefined };
 }
 
+/**
+ * Refuses a create or update input that is not well formed, before anything is read or written: a bad slug, a bad
+ * artifact name, a name given twice, or two names that `key` says are one file on some disks.
+ */
 export function checkInput(input: UpsertKiInput, key: (name: string) => string): void {
   if (!isRecord(input)) throw new KiError('The item must be an object with slug, summary and artifacts.');
   assertSlug(input.slug);

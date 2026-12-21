@@ -11,7 +11,10 @@ import * as read from './read.js';
 import { plainFsReason } from './text.js';
 import { KEPT_PREFIX, KiError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, TEMP_PREFIX, type KiValidation } from './types.js';
 
-/** Checks one item on disk against format v1. */
+/**
+ * `KiService.validateKnowledgeItem`: the item's folder, metadata.json and artifacts against format v1, and what a
+ * failed or killed update left for it in the store root. A problem is reported, never fixed.
+ */
 export async function validateKnowledgeItem(home: string, slug: string): Promise<KiValidation> {
   assertSlug(slug);
   const itemDir = path.join(home, slug);
@@ -106,7 +109,7 @@ export async function validateKnowledgeItem(home: string, slug: string): Promise
   return done();
 }
 
-/** Checks every folder in the store, sorted by name. A folder whose name is not a slug is reported, not skipped. */
+/** `KiService.validateAll`. No store folder: an empty list. */
 export async function validateAll(home: string): Promise<KiValidation[]> {
   const results: KiValidation[] = [];
   for (const name of await read.itemFolders(home)) {
