@@ -1,0 +1,111 @@
+// Checking values: what a caller gives a write, and what metadata.json holds. Nothing here touches the disk.
+import { assertArtifactName, assertSlug } from './paths.js';
+import { quoted } from './text.js';
+import { APPROVAL_STATUSES, KiError } from './types.js';
+export const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isStringList = (value) => Array.isArray(value) && value.every((v) => typeof v === 'string');
+const isIsoTime = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
+/** JSON text, with or without a byte order mark in front. */
+export const parseJson = (text) => JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+/** One sentence per problem a write would leave in metadata.json, each with the way out. */
+export function refusal(o) {
+    const edit = `edit ${o.slug}/metadata.json`;
+    const sentences = o.problems.map((problem) => {
+        const field = (problem.split(/[ .]/)[0] ?? '');
+        let wayOut;
+        if (['projectName', 'references', 'tags'].includes(field))
+            wayOut = o.call === 'update' ? `give ${field} in the update` : `give ${field} in an update first`;
+        else if (field === 'approval')
+            wayOut = 'run approve for this item first';
+        else if (o.call === 'approve')
+            wayOut = 'update the item first (create with the same slug)';
+        return `${problem}: ${wayOut === undefined ? edit : `${wayOut}, or ${edit}`}.`;
+    });
+    return `"${o.slug}" was not changed, because its metadata.json holds values this call does not replace. ${sentences.join(' ')}`;
+}
+/** The approval record as it is stored: status, by and timestamp only, each of the right type. */
+export function cleanApproval(approval) {
+    if (!isRecord(approval) || !APPROVAL_STATUSES.includes(approval.status)) {
+        const shown = quoted(isRecord(approval) ? approval.status : approval);
+        throw new KiError(`Not a valid approval status: ${shown}. Use ${APPROVAL_STATUSES.slice(0, -1).join(', ')} or ${APPROVAL_STATUSES.at(-1)}.`);
+    }
+    for (const field of ['by', 'timestamp']) {
+        if (approval[field] !== undefined && typeof approval[field] !== 'string')
+            throw new KiError(`approval.${field} must be a string.`);
+    }
+    // An empty "by" means "not given": a reader that wants a name must never see "".
+    const by = typeof approval.by === 'string' && approval.by.trim() !== '' ? approval.by : undefined;
+    return { status: approval.status, by, timestamp: approval.timestamp };
+}
+export function checkInput(input, key) {
+    if (!isRecord(input))
+        throw new KiError('The item must be an object with slug, summary and artifacts.');
+    assertSlug(input.slug);
+    if (typeof input.summary !== 'string')
+        throw new KiError('summary must be a string.');
+    if (!Array.isArray(input.artifacts))
+        throw new KiError('artifacts must be a list of { name, content }.');
+    const seen = new Map();
+    for (const artifact of input.artifacts) {
+        if (!isRecord(artifact) || typeof artifact.content !== 'string')
+            throw new KiError('artifacts must be a list of { name, content }.');
+        assertArtifactName(artifact.name);
+        const twin = seen.get(key(artifact.name));
+        if (twin === artifact.name)
+            throw new KiError(`The artifact name ${quoted(artifact.name)} is given twice.`);
+        if (twin !== undefined) {
+            throw new KiError(`The artifact names ${quoted(twin)} and ${quoted(artifact.name)} are the same file on some file systems. Use names that differ in more than letter case or accents.`);
+        }
+        seen.set(key(artifact.name), artifact.name);
+    }
+    if (input.projectName !== undefined && typeof input.projectName !== 'string')
+        throw new KiError('projectName must be a string.');
+    if (input.defaultProjectName !== undefined && typeof input.defaultProjectName !== 'string')
+        throw new KiError('defaultProjectName must be a string.');
+    if (input.references !== undefined && !isStringList(input.references))
+        throw new KiError('references must be a list of strings.');
+    if (input.tags !== undefined && !isStringList(input.tags))
+        throw new KiError('tags must be a list of strings.');
+}
+/** Checks a parsed metadata.json against format v1. Errors break the format; warnings hide the item from some readers. */
+export function validateMetadata(value) {
+    const errors = [];
+    const warnings = [];
+    if (!isRecord(value))
+        return { errors: ['metadata.json must hold a JSON object'], warnings };
+    if (value.summary === undefined)
+        errors.push('summary is missing');
+    else if (typeof value.summary !== 'string')
+        errors.push('summary must be a string');
+    // A creation date is never rewritten, so one in another form is a warning: an error would be one no write can fix.
+    if (value.createdAt === undefined)
+        errors.push('createdAt is missing');
+    else if (!isIsoTime(value.createdAt))
+        warnings.push('createdAt is not an ISO 8601 date and time: it is kept as it is');
+    if (value.updatedAt === undefined)
+        errors.push('updatedAt is missing');
+    else if (!isIsoTime(value.updatedAt))
+        errors.push('updatedAt must be a date and time in ISO 8601 form');
+    if (value.projectName === undefined)
+        warnings.push('projectName is not set: it is an optional tag, but a list filtered by project does not show this item and a strict reader may pass over it. Saving the item again from a project folder sets it');
+    else if (typeof value.projectName !== 'string')
+        errors.push('projectName must be a string');
+    for (const field of ['references', 'tags']) {
+        if (value[field] !== undefined && !isStringList(value[field]))
+            errors.push(`${field} must be a list of strings`);
+    }
+    if (value.approval !== undefined) {
+        const approval = value.approval;
+        if (!isRecord(approval))
+            errors.push('approval must be an object');
+        else {
+            if (!APPROVAL_STATUSES.includes(approval.status))
+                errors.push(`approval.status must be ${APPROVAL_STATUSES.slice(0, -1).join(', ')} or ${APPROVAL_STATUSES.at(-1)}`);
+            if (approval.by !== undefined && (typeof approval.by !== 'string' || approval.by === ''))
+                errors.push('approval.by must be a non-empty string');
+            if (approval.timestamp !== undefined && typeof approval.timestamp !== 'string')
+                errors.push('approval.timestamp must be a string');
+        }
+    }
+    return { errors, warnings };
+}

@@ -1,6 +1,7 @@
 export { APPROVAL_STATUSES, KiError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, REQUIRED_FIELDS, SLUG_PATTERN } from './types.js';
 export { assertSlug, isValidSlug, resolveKiHome } from './paths.js';
-export { KiService, validateMetadata } from './store.js';
+export { validateMetadata } from './metadata.js';
+export { KiService } from './store.js';
 export { copyItemsFromRoots, formatCopyReport } from './copy.js';
 export { formatKnowledgeItem } from './format.js';
 export { deriveProjectName } from './project.js';

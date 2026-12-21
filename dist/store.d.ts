@@ -1,8 +1,6 @@
-import { type ApprovalStatus, type KiListEntry, type KiListReport, type KiServiceOptions, type KiValidation, type KnowledgeItem, type MetadataCheck, type UpsertKiInput } from './types.js';
+import { type ApprovalStatus, type KiListEntry, type KiListReport, type KiServiceOptions, type KiValidation, type KnowledgeItem, type UpsertKiInput } from './types.js';
 /** True when renaming a folder to `target` failed because `target` is already there. */
 export declare function renameLostToExisting(error: unknown, target: string): Promise<boolean>;
-/** Checks a parsed metadata.json against format v1. Errors break the format; warnings hide the item from some readers. */
-export declare function validateMetadata(value: unknown): MetadataCheck;
 export declare class KiService {
     readonly home: string;
     private readonly now;
