@@ -69,6 +69,11 @@ describe('the knowledge-items command', () => {
     const validated = run(home, ['validate', 'broken']);
     assert.equal(validated.code, 1);
     assert.match(validated.out, /broken: metadata\.json is missing/);
+    assert.deepEqual(run(home, ['read', 'broken']), {
+      code: 1,
+      out: '',
+      err: 'Knowledge item "broken" has no metadata.json, so it is not a complete item. Create it again with the same slug to add one, or delete its folder.\n',
+    });
   });
 
   it('exits 2 with the usage text for a command it does not know', () => {

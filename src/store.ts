@@ -188,6 +188,9 @@ const nameKey = (name: string): string => name.normalize('NFC').toUpperCase().to
 const notRegularMessage = (name: string, slug: string): string =>
   `The artifact ${quoted(name)} cannot be written: artifacts/${escapeText(name)} in "${slug}" is not a regular file.`;
 
+const noMetadataMessage = (slug: string): string =>
+  `Knowledge item "${slug}" has no metadata.json, so it is not a complete item. Create it again with the same slug to add one, or delete its folder.`;
+
 const sameFileMessage = (name: string, slug: string): string =>
   `The artifact name ${quoted(name)} is the same file as an existing file of "${slug}" on this file system. Use that file's exact name to replace it, or another name.`;
 
@@ -331,11 +334,17 @@ export class KiService {
     return results;
   }
 
-  /** The item with its artifacts, or null when there is none of that slug. Links are never followed. */
+  /**
+   * The item with its artifacts, or null when there is none of that slug. A folder without metadata.json is an
+   * error, not null: the person must learn that something is there. Links are never followed.
+   */
   async readKnowledgeItem(slug: string): Promise<KnowledgeItem | null> {
     assertSlug(slug);
     const metadata = await this.readMetadata(slug);
-    if (metadata === undefined) return null;
+    if (metadata === undefined) {
+      if (await this.hasFolder(slug)) throw new KiError(noMetadataMessage(slug));
+      return null;
+    }
     const artifactsDir = path.join(this.home, slug, 'artifacts');
     const artifacts: KiArtifact[] = [];
     try {
@@ -480,12 +489,12 @@ export class KiService {
   async setApproval(slug: string, status: ApprovalStatus, by?: string): Promise<void> {
     assertSlug(slug);
     const approval = cleanApproval({ status, by });
-    const notFound = (): KiError => new KiError(`Knowledge item "${slug}" was not found.`);
+    const notFound = async (): Promise<KiError> => new KiError((await this.hasFolder(slug)) ? noMetadataMessage(slug) : `Knowledge item "${slug}" was not found.`);
     // Looked up before the lock too: without an item there may be no store folder to hold a lock.
-    if ((await this.readMetadata(slug)) === undefined) throw notFound();
+    if ((await this.readMetadata(slug)) === undefined) throw await notFound();
     await this.locked(slug, async () => {
       const existing = await this.readMetadata(slug);
-      if (existing === undefined) throw notFound();
+      if (existing === undefined) throw await notFound();
       await this.assertRealFolder(path.join(this.home, slug), slug);
       const now = this.now().toISOString();
       const metadata = { ...existing, approval: { status: approval.status, by: approval.by, timestamp: now }, updatedAt: now };
@@ -643,6 +652,11 @@ export class KiService {
     }
     if (!isRecord(parsed)) throw new KiError(`metadata.json of "${slug}" does not hold a JSON object. Fix the file or remove the item first.`);
     return parsed;
+  }
+
+  /** True when the store holds an entry named `slug`, whatever it is. */
+  private async hasFolder(slug: string): Promise<boolean> {
+    return (await lstatIfThere(path.join(this.home, slug), 'The store folder')) !== undefined;
   }
 
   /** Names of the regular files in a folder, sorted; none when the folder is missing or is a link. */

@@ -253,6 +253,20 @@ describe('reading', () => {
   });
 });
 
+describe('an item folder with no metadata.json', () => {
+  it('is reported as that, not as "not found", by read and approve; a create fills it in', async () => {
+    const home = tempDir('store');
+    mkdirSync(path.join(home, 'half', 'artifacts'), { recursive: true });
+    writeFileSync(path.join(home, 'half', 'artifacts', 'notes.md'), 'kept');
+    const service = new KiService({ home });
+    const noMetadata = /^KiError: Knowledge item "half" has no metadata\.json, so it is not a complete item\. Create it again with the same slug to add one, or delete its folder\.$/;
+    await assert.rejects(service.readKnowledgeItem('half'), noMetadata);
+    await assert.rejects(service.setApproval('half', 'draft'), noMetadata);
+    await service.upsertKnowledgeItem({ slug: 'half', summary: 's', artifacts: [] });
+    assert.deepEqual((await service.readKnowledgeItem('half'))?.artifacts, [{ name: 'notes.md', content: 'kept' }]);
+  });
+});
+
 describe('an item that is a link', () => {
   it('is not listed, read or written', async () => {
     const home = tempDir('store');

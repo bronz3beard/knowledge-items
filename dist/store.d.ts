@@ -102,7 +102,10 @@ export declare class KiService {
      * cannot be read or parsed is passed over; one with no summary is listed without one.
      */
     listKnowledgeItems(projectName?: string): Promise<KiListEntry[]>;
-    /** The item with its artifacts, or null when there is none of that slug. Links are never followed. */
+    /**
+     * The item with its artifacts, or null when there is none of that slug. A folder without metadata.json is an
+     * error, not null: the person must learn that something is there. Links are never followed.
+     */
     readKnowledgeItem(slug: string): Promise<KnowledgeItem | null>;
     /**
      * Creates the item, or updates it. An update merges: every metadata field the input does not give is kept as it
@@ -131,6 +134,8 @@ export declare class KiService {
     private itemFolders;
     /** The parsed metadata.json of an item; undefined when the item or the file is not there. */
     private readMetadata;
+    /** True when the store holds an entry named `slug`, whatever it is. */
+    private hasFolder;
     /** Names of the regular files in a folder, sorted; none when the folder is missing or is a link. */
     private regularFiles;
     private assertRealFolder;
