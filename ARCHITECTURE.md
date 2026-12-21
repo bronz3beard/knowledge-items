@@ -46,14 +46,30 @@ flowchart TD
   service --> write["write.ts<br/>create or update"]
   service --> approve["approve.ts<br/>set the approval"]
   service --> validate["validate.ts<br/>check items and leftovers"]
+  service --> paths["paths.ts<br/>store folder, names"]
   approve --> write
   approve --> itemlock
+  approve --> read
+  write --> read
+  validate --> read
   write --> itemlock["item-lock.ts<br/>hold an item's lock"]
   itemlock --> lock["lock.ts<br/>the lock folder"]
   validate --> lock
   write --> metadata["metadata.ts<br/>check metadata and input"]
+  approve --> metadata
+  read --> metadata
   validate --> metadata
+  read --> files["files.ts<br/>shared file steps"]
+  write --> files
+  validate --> files
+  approve --> paths
+  read --> paths
+  validate --> paths
+  metadata --> paths
 ```
+
+Every file also uses `types.ts`, and most use `text.ts`; those edges are left
+out.
 
 | File           | Its one job                                                                 |
 | -------------- | --------------------------------------------------------------------------- |
@@ -70,9 +86,11 @@ flowchart TD
 | `text.ts`      | The one escaping function for text printed to a person or a model.          |
 | `format.ts`    | The plain text of `read`, and the note about folders that are not items.    |
 
-The split follows the jobs, not the size: a change to how items are read
-touches `read.ts` and nothing that writes. Only `src/index.ts` is the public
-surface; the files above are internal and may move.
+The split follows the jobs, not the size. Reading is in `read.ts`, but
+`write.ts`, `approve.ts` and `validate.ts` use its reads (an item's
+`metadata.json`, the folders in the store, why an item is not there), so a
+change to one of those reads is a change to them too. Only `src/index.ts` is
+the public surface; the files above are internal and may move.
 
 ## Who calls it
 
