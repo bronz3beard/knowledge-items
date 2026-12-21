@@ -1,9 +1,7 @@
 import { type ApprovalStatus, type KiListEntry, type KiListReport, type KiServiceOptions, type KiValidation, type KnowledgeItem, type UpsertKiInput } from './types.js';
 export declare class KiService {
     readonly home: string;
-    private readonly now;
-    private readonly nameKey;
-    private readonly lock;
+    private readonly ctx;
     constructor(options?: KiServiceOptions);
     /**
      * Every readable item, sorted by slug; only those of `projectName` when it is given. An item whose metadata.json
@@ -35,8 +33,6 @@ export declare class KiService {
      * they are kept in the store root and the error says where.
      */
     private replaceInPlace;
-    /** Runs `work` while this process holds the item's lock. The lock is given back whatever happens. */
-    private locked;
     /** Sets the approval record of an item. Every other field is kept. The call holds the item's lock. */
     setApproval(slug: string, status: ApprovalStatus, by?: string): Promise<void>;
     /** Checks one item on disk against format v1. */

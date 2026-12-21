@@ -9,7 +9,8 @@ import { randomUUID } from 'node:crypto';
 import type { Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { CLEAR_PREFIX, LOCK_PREFIX, LOCK_WAIT_MS, LockBlocked, LockBusy, acquireLock, lockIsHeld, type LockHolder, type LockOptions } from './lock.js';
+import { locked } from './item-lock.js';
+import { CLEAR_PREFIX, lockIsHeld } from './lock.js';
 import { escapeText, plainFsReason, quoted } from './text.js';
 import { hasCode, lstatIfThere, placeIfFree, renameLostToExisting } from './files.js';
 import { checkInput, cleanApproval, isRecord, parseJson, refusal, validateMetadata } from './metadata.js';
@@ -30,26 +31,9 @@ import {
   type KiServiceOptions,
   type KiValidation,
   type KnowledgeItem,
+  type StoreContext,
   type UpsertKiInput,
 } from './types.js';
-
-/** What the last look at a lock that was not free showed, for the refusal. */
-function heldBy(holder: LockHolder): string {
-  switch (holder.kind) {
-    case 'this machine':
-      return `It is held by process ${holder.pid} on this machine, which is running (after a restart that number can belong to another program).`;
-    case 'gone':
-      return `It was left by process ${holder.pid} on this machine, which is gone, but it could not be removed.`;
-    case 'another machine':
-      return `It was made on another machine (${quoted(holder.host)}), and from here nobody can tell if its process is still running.`;
-    case 'no owner':
-      return 'It has no owner file this package can use, so nobody can tell whose it is.';
-    case 'unreadable':
-      return `Its owner file could not be read (${plainFsReason(holder)}).`;
-    default:
-      return 'Other writers kept taking it.';
-  }
-}
 
 const notRegularMessage = (name: string, slug: string): string =>
   `The artifact ${quoted(name)} cannot be written: artifacts/${escapeText(name)} in "${slug}" is not a regular file.`;
@@ -59,16 +43,12 @@ const sameFileMessage = (name: string, slug: string): string =>
 
 export class KiService {
   readonly home: string;
-  private readonly now: () => Date;
-  private readonly nameKey: (name: string) => string;
-  private readonly lock: LockOptions;
+  private readonly ctx: StoreContext;
 
   constructor(options: KiServiceOptions = {}) {
     this.home = options.home ?? resolveKiHome();
     assertAbsoluteHome(this.home);
-    this.now = options.now ?? (() => new Date());
-    this.nameKey = options.artifactNameKey ?? nameKey;
-    this.lock = options.lock ?? {};
+    this.ctx = { home: this.home, now: options.now ?? (() => new Date()), nameKey: options.artifactNameKey ?? nameKey, lock: options.lock ?? {} };
   }
 
   /**
@@ -100,16 +80,16 @@ export class KiService {
    * is, known or not, and artifacts the input does not name stay in place. The whole call holds the item's lock.
    */
   async upsertKnowledgeItem(input: UpsertKiInput): Promise<KnowledgeItem> {
-    checkInput(input, this.nameKey);
+    checkInput(input, this.ctx.nameKey);
     const approval = input.approval === undefined ? undefined : cleanApproval(input.approval);
     await fs.mkdir(this.home, { recursive: true });
-    return this.locked(input.slug, () => this.upsertLocked(input, approval));
+    return locked(this.ctx, input.slug, () => this.upsertLocked(input, approval));
   }
 
   private async upsertLocked(input: UpsertKiInput, approval: KiApproval | undefined): Promise<KnowledgeItem> {
     const itemDir = path.join(this.home, input.slug);
     const existing = await read.readMetadata(this.home, input.slug);
-    const now = this.now().toISOString();
+    const now = this.ctx.now().toISOString();
     const metadata: KiMetadata = {
       ...existing,
       summary: input.summary,
@@ -197,32 +177,6 @@ export class KiService {
     }
   }
 
-  /** Runs `work` while this process holds the item's lock. The lock is given back whatever happens. */
-  private async locked<T>(slug: string, work: () => Promise<T>): Promise<T> {
-    const waitMs = this.lock.waitMs ?? LOCK_WAIT_MS;
-    const release = await acquireLock({ home: this.home, slug, ...this.lock }).catch((error: unknown) => {
-      // A link or a file at the lock's name is not ours: it is not read, followed, moved or deleted.
-      if (error instanceof LockBlocked) {
-        throw new KiError(`"${escapeText(path.join(this.home, `${LOCK_PREFIX}${slug}`))}" is not a folder made by this package: it is a link or a file. Nothing was changed. Remove it, then try again.`);
-      }
-      // The store folder itself cannot be used. The file system's own error names the whole path; this does not.
-      if (typeof (error as NodeJS.ErrnoException | null)?.code === 'string') throw new KiError(`The store folder cannot be written (${plainFsReason(error)}). Nothing was changed.`);
-      if (!(error instanceof LockBusy)) throw error;
-      // This package deletes only the lock of a process that ran on this machine and is gone. Any other is for a person.
-      const folder = (prefix: string): string => `"${escapeText(path.join(this.home, `${prefix}${slug}`))}"`;
-      const toDelete = error.holder.kind === 'gone' ? `${folder(LOCK_PREFIX)}, and the folder ${folder(CLEAR_PREFIX)} if it is there,` : folder(LOCK_PREFIX);
-      throw new KiError(
-        `"${slug}" was not written: its lock folder was not free within ${waitMs / 1000} seconds. ${heldBy(error.holder)} Nothing was changed. ` +
-          `If another program is writing this item, try again when it is done. If no program is, delete the folder ${toDelete} and try again.`
-      );
-    });
-    try {
-      return await work();
-    } finally {
-      await release().catch(() => undefined);
-    }
-  }
-
   /** Sets the approval record of an item. Every other field is kept. The call holds the item's lock. */
   async setApproval(slug: string, status: ApprovalStatus, by?: string): Promise<void> {
     assertSlug(slug);
@@ -230,11 +184,11 @@ export class KiService {
     const notFound = async (): Promise<KiError> => new KiError((await read.hasFolder(this.home, slug)) ? read.noMetadataMessage(slug) : `Knowledge item "${slug}" was not found.`);
     // Looked up before the lock too: without an item there may be no store folder to hold a lock.
     if ((await read.readMetadata(this.home, slug)) === undefined) throw await notFound();
-    await this.locked(slug, async () => {
+    await locked(this.ctx, slug, async () => {
       const existing = await read.readMetadata(this.home, slug);
       if (existing === undefined) throw await notFound();
       await this.assertRealFolder(path.join(this.home, slug), slug);
-      const now = this.now().toISOString();
+      const now = this.ctx.now().toISOString();
       const metadata = { ...existing, approval: { status: approval.status, by: approval.by, timestamp: now }, updatedAt: now };
       // The same rule as an update: never write what validate rejects.
       const problems = validateMetadata(metadata).errors;
@@ -377,7 +331,7 @@ export class KiService {
     if (st === undefined || !st.isDirectory()) return;
     const existing = await fs.readdir(dir, { withFileTypes: true });
     for (const artifact of artifacts) {
-      const twin = existing.find((entry) => entry.name !== artifact.name && this.nameKey(entry.name) === this.nameKey(artifact.name));
+      const twin = existing.find((entry) => entry.name !== artifact.name && this.ctx.nameKey(entry.name) === this.ctx.nameKey(artifact.name));
       if (twin !== undefined) {
         throw new KiError(
           `The artifact name ${quoted(artifact.name)} collides with the existing file ${quoted(twin.name)} of "${slug}". Use that exact name to replace it, or another name.`

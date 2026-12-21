@@ -97,6 +97,17 @@ export interface KiServiceOptions {
   artifactNameKey?: (name: string) => string;
 }
 
+/**
+ * The options of one KiService with every default filled in. The functions that do a write get it as their first
+ * argument, the way a method gets `this`. Internal: not exported from the package.
+ */
+export interface StoreContext {
+  readonly home: string;
+  readonly now: () => Date;
+  readonly nameKey: (name: string) => string;
+  readonly lock: LockOptions;
+}
+
 /** An error whose message is meant to be shown to the caller as it is. */
 export class KiError extends Error {
   override name = 'KiError';
