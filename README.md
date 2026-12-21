@@ -96,6 +96,54 @@ KI_HOME must be an absolute path, but it is "ki-demo".
 
 The folder does not have to exist. It is made by the first `create`.
 
+## Antigravity's knowledge items, and these
+
+Google Antigravity, a coding tool built around AI agents, has its own
+"knowledge items". This package takes the idea and the folder shape. It is
+not Google's code. It does not read or write Antigravity's folder, and its
+code names no editor's folder.
+
+What the sources say about Antigravity's items:
+
+- Google's launch post says its agents learn from their work and your
+  feedback, and make knowledge items that you can view in the Agent Manager.
+- Google's own docs page for knowledge items is gone: the address
+  `https://antigravity.google/docs/knowledge` returned "not found" on
+  2026-12-21. Its older text survives only in a copy made by a third party.
+  That copy says items are made automatically from your conversations, the
+  agent sees the summary of every item, and it reads the files of the ones
+  that look relevant. It describes no approval step.
+- Where the items are kept, and the files in each, is written down only by
+  third parties, not by Google. They give `~/.gemini/antigravity/knowledge/`,
+  with a `metadata.json` and an `artifacts/` folder of Markdown files in each
+  item. They disagree on whether items are shared by all projects or kept per
+  repository.
+- The approval step that Google does document is for `/learn`: it saves
+  rules and skills only after you approve them. It does not mention knowledge
+  items.
+
+How this package compares. The Antigravity column comes from the sources
+above, so most of it is not confirmed by Google.
+
+| | Antigravity | This package |
+| --- | --- | --- |
+| Where items live | `~/.gemini/antigravity/knowledge/` (third parties only) | `~/.knowledge-items`, or the folder in `KI_HOME` |
+| How an item is made | automatically, from your conversations | only when an agent or a person calls create |
+| How an agent uses them | it sees every summary and reads the relevant items | nothing is loaded on its own: an agent calls list and read when it chooses |
+| Approval | none described | an optional label: `draft`, `human-approved` or `rejected` |
+| Projects | the sources disagree | one store for all projects; the project is an optional tag |
+
+Sources:
+
+- Google, launch post: https://antigravity.google/blog/introducing-google-antigravity/
+- Google, `/learn`: https://antigravity.google/docs/commands/learn
+- Third party, a copy of the older Antigravity docs:
+  https://github.com/AlphaPerseii3000/google-antigravity-docs/blob/master/google-antigravity-docs.md
+- Third party, an AI-written guide its author did not check:
+  https://kerrick.blog/posts/2026/a-power-user-guide-for-google-antigravity/
+- Third party, community notes:
+  https://github.com/damadorPL/agent-memories/blob/main/google/antigravity.md
+
 ## Set it up
 
 ```bash
