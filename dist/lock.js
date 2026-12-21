@@ -13,6 +13,7 @@ import * as fs from 'node:fs/promises';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+/** The lock of an item is the folder `.lock-<slug>` in the store root. */
 export const LOCK_PREFIX = '.lock-';
 /** The right to remove the lock of a process that is gone: `.clear-<slug>`, an empty folder only one process can make. */
 export const CLEAR_PREFIX = '.clear-';

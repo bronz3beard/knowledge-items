@@ -9,6 +9,7 @@ import { renameLostToExisting } from './files.js';
 import { KiService } from './store.js';
 import { TEMP_PREFIX } from './types.js';
 
+/** Where `copyItemsFromRoots` copies from, and to. */
 export interface CopyOptions {
   /** Folders that hold item folders, in the order to read them. One that does not exist is passed over. */
   roots: string[];
@@ -16,6 +17,7 @@ export interface CopyOptions {
   home?: string;
 }
 
+/** What one run of `copyItemsFromRoots` did, item by item. Every list holds slugs unless it says otherwise. */
 export interface CopyReport {
   /** Slugs copied into the store by this run. */
   copied: string[];

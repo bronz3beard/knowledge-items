@@ -1,9 +1,11 @@
+/** Where `copyItemsFromRoots` copies from, and to. */
 export interface CopyOptions {
     /** Folders that hold item folders, in the order to read them. One that does not exist is passed over. */
     roots: string[];
     /** The store to copy into. Default: `resolveKiHome()`. It is made only when there is an item to copy. */
     home?: string;
 }
+/** What one run of `copyItemsFromRoots` did, item by item. Every list holds slugs unless it says otherwise. */
 export interface CopyReport {
     /** Slugs copied into the store by this run. */
     copied: string[];

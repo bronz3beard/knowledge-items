@@ -1,9 +1,12 @@
+/** The lock of an item is the folder `.lock-<slug>` in the store root. */
 export declare const LOCK_PREFIX = ".lock-";
 /** The right to remove the lock of a process that is gone: `.clear-<slug>`, an empty folder only one process can make. */
 export declare const CLEAR_PREFIX = ".clear-";
 /** How long a write waits for the lock before it gives up. */
 export declare const LOCK_WAIT_MS = 10000;
+/** How a write waits for an item's lock. */
 export interface LockOptions {
+    /** The longest wait, in milliseconds. Default: `LOCK_WAIT_MS`. */
     waitMs?: number;
 }
 /** Why the lock was not free: what the last look at it showed. */

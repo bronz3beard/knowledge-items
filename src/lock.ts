@@ -14,6 +14,7 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 
+/** The lock of an item is the folder `.lock-<slug>` in the store root. */
 export const LOCK_PREFIX = '.lock-';
 /** The right to remove the lock of a process that is gone: `.clear-<slug>`, an empty folder only one process can make. */
 export const CLEAR_PREFIX = '.clear-';
@@ -26,7 +27,9 @@ const OWNER_OPEN = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsCon
 const OWNER_MAX_BYTES = 4096;
 const TOKEN = /^[A-Za-z0-9-]{1,64}$/;
 
+/** How a write waits for an item's lock. */
 export interface LockOptions {
+  /** The longest wait, in milliseconds. Default: `LOCK_WAIT_MS`. */
   waitMs?: number;
 }
 
