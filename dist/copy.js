@@ -4,7 +4,8 @@ import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { escapeText, plainFsReason } from './text.js';
-import { KiService, isValidSlug, renameLostToExisting, resolveKiHome } from './store.js';
+import { isValidSlug, resolveKiHome } from './paths.js';
+import { KiService, renameLostToExisting } from './store.js';
 import { TEMP_PREFIX } from './types.js';
 /** Relative paths under `dir`, each list sorted: regular files, links, and anything else (a FIFO, a socket, a device). */
 async function contents(dir) {

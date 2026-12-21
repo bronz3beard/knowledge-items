@@ -1,10 +1,4 @@
 import { type ApprovalStatus, type KiListEntry, type KiListReport, type KiServiceOptions, type KiValidation, type KnowledgeItem, type MetadataCheck, type UpsertKiInput } from './types.js';
-/** The store folder: `KI_HOME` when set, else `.knowledge-items` in the home folder. */
-export declare function resolveKiHome(env?: Record<string, string | undefined>): string;
-/** The store folder must be absolute: a relative one would depend on where the caller happens to run. */
-export declare function assertAbsoluteHome(home: unknown): asserts home is string;
-export declare function isValidSlug(slug: unknown): slug is string;
-export declare function assertSlug(slug: unknown): asserts slug is string;
 /** True when renaming a folder to `target` failed because `target` is already there. */
 export declare function renameLostToExisting(error: unknown, target: string): Promise<boolean>;
 /** Checks a parsed metadata.json against format v1. Errors break the format; warnings hide the item from some readers. */

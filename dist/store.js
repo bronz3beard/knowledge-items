@@ -8,11 +8,11 @@
 import { randomUUID } from 'node:crypto';
 import { constants as fsConstants } from 'node:fs';
 import * as fs from 'node:fs/promises';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import { CLEAR_PREFIX, LOCK_PREFIX, LOCK_WAIT_MS, LockBlocked, LockBusy, acquireLock, lockIsHeld } from './lock.js';
 import { escapeText, plainFsReason, quoted } from './text.js';
-import { APPROVAL_STATUSES, KEPT_PREFIX, KiError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, SLUG_PATTERN, TEMP_PREFIX, } from './types.js';
+import { assertAbsoluteHome, assertArtifactName, assertSlug, isValidSlug, nameKey, resolveKiHome } from './paths.js';
+import { APPROVAL_STATUSES, KEPT_PREFIX, KiError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, TEMP_PREFIX, } from './types.js';
 /** What the last look at a lock that was not free showed, for the refusal. */
 function heldBy(holder) {
     switch (holder.kind) {
@@ -30,29 +30,6 @@ function heldBy(holder) {
             return 'Other writers kept taking it.';
     }
 }
-/** The store folder: `KI_HOME` when set, else `.knowledge-items` in the home folder. */
-export function resolveKiHome(env = process.env) {
-    const fromEnv = env.KI_HOME;
-    if (fromEnv === undefined || fromEnv === '')
-        return path.join(os.homedir(), '.knowledge-items');
-    if (!path.isAbsolute(fromEnv))
-        throw new KiError(`KI_HOME must be an absolute path, but it is ${escapeText(JSON.stringify(fromEnv))}.`);
-    return path.normalize(fromEnv);
-}
-/** The store folder must be absolute: a relative one would depend on where the caller happens to run. */
-export function assertAbsoluteHome(home) {
-    if (typeof home === 'string' && path.isAbsolute(home))
-        return;
-    throw new KiError(`The store folder must be an absolute path, but it is ${escapeText(JSON.stringify(home) ?? String(home))}.`);
-}
-export function isValidSlug(slug) {
-    return typeof slug === 'string' && SLUG_PATTERN.test(slug);
-}
-export function assertSlug(slug) {
-    if (isValidSlug(slug))
-        return;
-    throw new KiError(`Not a valid slug: ${quoted(slug)}. Use lowercase letters, digits and hyphens, starting with a letter or digit, at most 100 characters.`);
-}
 const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isStringList = (value) => Array.isArray(value) && value.every((v) => typeof v === 'string');
 const isIsoTime = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
@@ -63,29 +40,6 @@ export async function renameLostToExisting(error, target) {
         return false;
     return (await fs.lstat(target).catch(() => undefined)) !== undefined;
 }
-/**
- * Characters a file name must not hold: path separators, control and format characters, line separators, every
- * space but the plain one, blank-looking fillers, variation selectors, every other code point a display leaves out
- * by default, and half of a surrogate pair.
- */
-const BAD_NAME_CHARACTERS = /[/\\\p{Cc}\p{Cs}\p{Cf}\p{Zl}\p{Zp}\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\u115F\u1160\u2800\u3164\uFFA0\p{Variation_Selector}\p{Default_Ignorable_Code_Point}]/u;
-function assertArtifactName(name) {
-    const ok = typeof name === 'string' &&
-        name !== '' &&
-        name !== '.' &&
-        name !== '..' &&
-        name === name.trim() &&
-        !BAD_NAME_CHARACTERS.test(name) &&
-        Buffer.byteLength(name) <= 255;
-    if (ok)
-        return;
-    throw new KiError(`Not a valid artifact name: ${quoted(name)}. Use a plain file name such as notes.md, with no folder part.`);
-}
-/**
- * Two names with the same key are one file on a file system that ignores letter case or accent form. Upper case
- * first, then lower: that is a full fold, so "ß" meets "SS", "ﬁ" meets "fi" and "ς" meets "σ".
- */
-const nameKey = (name) => name.normalize('NFC').toUpperCase().toLowerCase();
 const notRegularMessage = (name, slug) => `The artifact ${quoted(name)} cannot be written: artifacts/${escapeText(name)} in "${slug}" is not a regular file.`;
 const noMetadataMessage = (slug) => `Knowledge item "${slug}" has no metadata.json, so it is not a complete item. Create it again with the same slug to add one, or delete its folder.`;
 const sameFileMessage = (name, slug) => `The artifact name ${quoted(name)} is the same file as an existing file of "${slug}" on this file system. Use that file's exact name to replace it, or another name.`;

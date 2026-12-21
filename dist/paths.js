@@ -1,0 +1,52 @@
+// Names and paths: where the store folder is, and which slugs and artifact names may be joined to it. Every name is
+// checked here before it becomes part of a path, so no call can reach outside the store.
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { escapeText, quoted } from './text.js';
+import { KiError, SLUG_PATTERN } from './types.js';
+/** The store folder: `KI_HOME` when set, else `.knowledge-items` in the home folder. */
+export function resolveKiHome(env = process.env) {
+    const fromEnv = env.KI_HOME;
+    if (fromEnv === undefined || fromEnv === '')
+        return path.join(os.homedir(), '.knowledge-items');
+    if (!path.isAbsolute(fromEnv))
+        throw new KiError(`KI_HOME must be an absolute path, but it is ${escapeText(JSON.stringify(fromEnv))}.`);
+    return path.normalize(fromEnv);
+}
+/** The store folder must be absolute: a relative one would depend on where the caller happens to run. */
+export function assertAbsoluteHome(home) {
+    if (typeof home === 'string' && path.isAbsolute(home))
+        return;
+    throw new KiError(`The store folder must be an absolute path, but it is ${escapeText(JSON.stringify(home) ?? String(home))}.`);
+}
+export function isValidSlug(slug) {
+    return typeof slug === 'string' && SLUG_PATTERN.test(slug);
+}
+export function assertSlug(slug) {
+    if (isValidSlug(slug))
+        return;
+    throw new KiError(`Not a valid slug: ${quoted(slug)}. Use lowercase letters, digits and hyphens, starting with a letter or digit, at most 100 characters.`);
+}
+/**
+ * Characters a file name must not hold: path separators, control and format characters, line separators, every
+ * space but the plain one, blank-looking fillers, variation selectors, every other code point a display leaves out
+ * by default, and half of a surrogate pair.
+ */
+const BAD_NAME_CHARACTERS = /[/\\\p{Cc}\p{Cs}\p{Cf}\p{Zl}\p{Zp}\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\u115F\u1160\u2800\u3164\uFFA0\p{Variation_Selector}\p{Default_Ignorable_Code_Point}]/u;
+export function assertArtifactName(name) {
+    const ok = typeof name === 'string' &&
+        name !== '' &&
+        name !== '.' &&
+        name !== '..' &&
+        name === name.trim() &&
+        !BAD_NAME_CHARACTERS.test(name) &&
+        Buffer.byteLength(name) <= 255;
+    if (ok)
+        return;
+    throw new KiError(`Not a valid artifact name: ${quoted(name)}. Use a plain file name such as notes.md, with no folder part.`);
+}
+/**
+ * Two names with the same key are one file on a file system that ignores letter case or accent form. Upper case
+ * first, then lower: that is a full fold, so "ß" meets "SS", "ﬁ" meets "fi" and "ς" meets "σ".
+ */
+export const nameKey = (name) => name.normalize('NFC').toUpperCase().toLowerCase();
