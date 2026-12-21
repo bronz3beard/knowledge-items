@@ -107,6 +107,113 @@ npm ci --omit=dev
 The compiled files are already in `dist/`, so there is no build step. Below,
 `/path/to/knowledge-items` stands for the folder you cloned into.
 
+## A first item, step by step
+
+This tries the command line on a new folder, so a real store is not
+touched. `/path/to/ki-demo` is any folder that does not exist yet. Run it in
+a project folder: a new item gets the project's name as its tag. Here that
+folder is called `my-project` and has no `package.json`.
+
+```bash
+ki() { node /path/to/knowledge-items/dist/cli.js "$@"; }
+export KI_HOME=/path/to/ki-demo
+ki list
+```
+
+```text
+No knowledge items yet. The store folder /path/to/ki-demo does not exist; it is made on the first create.
+```
+
+Add an item: write its text in a Markdown file, then create the item.
+
+```bash
+printf '# Database choice\n\nWe use PostgreSQL: it has the JSON support we need.\n' > decision.md
+ki create database-choice --summary "Which database we use, and why" --artifact decision.md
+ki list
+```
+
+```text
+Created or updated knowledge item: database-choice
+database-choice	my-project	Which database we use, and why
+```
+
+The store folder now exists and holds one folder, `database-choice`. Read
+the item, then check it:
+
+```bash
+ki read database-choice
+ki validate
+```
+
+````text
+# database-choice
+
+Summary: Which database we use, and why
+Project: my-project
+Created: 2026-12-21T17:23:23.012Z
+Updated: 2026-12-21T17:23:23.012Z
+
+## Artifacts
+
+### decision.md
+
+```
+# Database choice
+
+We use PostgreSQL: it has the JSON support we need.
+
+```
+
+database-choice: ok
+````
+
+## Approving an item
+
+An item that an agent wrote is advice, not fact, until a person has read
+it. When you have read it and it is right, approve it:
+
+```bash
+ki approve database-choice --status human-approved --by "Sam"
+```
+
+```text
+Approval of database-choice is now human-approved.
+```
+
+`ki read database-choice` then shows the line
+`Approval: human-approved by Sam`. The labels are:
+
+- `human-approved`: a person read it and it can be relied on.
+- `draft`: nobody has checked it yet. An item with no label is not
+  approved either.
+- `rejected`: a person read it and it is wrong or of no use. It is still
+  listed and read; delete it if you do not want to keep it.
+
+The label is a field in `metadata.json`. This package hides or blocks no
+item because of it. A program that reads items, such as an agent toolbox,
+can choose to trust only `human-approved` ones. An approval is for the text
+that was read: when the summary or an artifact changes later, the item is a
+`draft` again. An agent can set the label too, through the MCP tool: see
+"Approval is a label, not a lock" below.
+
+## Deleting an item
+
+There is no delete command. An item is a folder, so delete the folder. Do
+it when no agent is writing to the item.
+
+```bash
+rm -r "$KI_HOME/database-choice"
+ki list
+```
+
+`list` now prints nothing: the store folder is there, and it is empty. To
+delete every item, delete the whole store folder (`~/.knowledge-items` when
+`KI_HOME` is not set):
+
+```bash
+rm -r "$KI_HOME"
+```
+
 ## Connect it as an MCP server
 
 The server speaks MCP over stdio. It offers four tools: `list_knowledge_items`,
