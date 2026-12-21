@@ -4,7 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { hasCode, makeStore, placeIfFree, renameLostToExisting } from './files.js';
+import { assertRealFolder, hasCode, makeStore, placeIfFree, renameLostToExisting } from './files.js';
 import { locked } from './item-lock.js';
 import { checkInput, cleanApproval, isRecord, refusal, validateMetadata } from './metadata.js';
 import * as read from './read.js';
@@ -116,14 +116,6 @@ async function replaceInPlace(ctx: StoreContext, o: { slug: string; itemDir: str
     );
   } finally {
     if (!keepTemp) await fs.rm(temp, { recursive: true, force: true });
-  }
-}
-
-/** Refuses to write into an item whose folder, or whose `artifacts` entry, is a link or a file: it is not ours to follow. */
-export async function assertRealFolder(ctx: StoreContext, { dir, slug }: { dir: string; slug: string }): Promise<void> {
-  for (const target of [dir, path.join(dir, 'artifacts')]) {
-    const st = await fs.lstat(target).catch(() => undefined);
-    if (st !== undefined && !st.isDirectory()) throw new KiError(`"${slug}" cannot be written: ${path.relative(ctx.home, target)} is not a regular folder.`);
   }
 }
 

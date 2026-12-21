@@ -1,5 +1,5 @@
 import { type Stats } from 'node:fs';
-import { KiError } from './types.js';
+import { KiError, type StoreContext } from './types.js';
 /** True when `error` is a file-system error with one of these codes. */
 export declare const hasCode: (error: unknown, ...codes: string[]) => boolean;
 /** True when renaming a folder to `target` failed because `target` is already there. */
@@ -21,5 +21,10 @@ export declare const storeIsMissing: (home: string) => Promise<boolean>;
 export declare function storeCannotBeMade(home: string, error: unknown): KiError;
 /** Makes the store folder when it is not there. Throws a `KiError` that says why when it cannot be made. */
 export declare function makeStore(home: string): Promise<void>;
+/** Refuses to write into an item whose folder, or whose `artifacts` entry, is a link or a file: it is not ours to follow. */
+export declare function assertRealFolder(ctx: StoreContext, { dir, slug }: {
+    dir: string;
+    slug: string;
+}): Promise<void>;
 /** lstat of an entry; undefined only when it is not there. No permission is an error, never "missing". */
 export declare function lstatIfThere(target: string, unreadable: string): Promise<Stats | undefined>;

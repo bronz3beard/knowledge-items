@@ -1,5 +1,6 @@
 // Approval: set the approval record of an item, under the item's lock. Only the record and updatedAt change.
 import * as path from 'node:path';
+import { assertRealFolder } from './files.js';
 import { locked } from './item-lock.js';
 import { cleanApproval, refusal, validateMetadata } from './metadata.js';
 import { assertSlug } from './paths.js';
@@ -17,7 +18,7 @@ export async function setApproval(ctx: StoreContext, { slug, status, by }: { slu
   const work = async (): Promise<void> => {
     const existing = await read.readMetadata(ctx.home, slug);
     if (existing === undefined) throw await notFound();
-    await write.assertRealFolder(ctx, { dir: path.join(ctx.home, slug), slug });
+    await assertRealFolder(ctx, { dir: path.join(ctx.home, slug), slug });
     const now = ctx.now().toISOString();
     const metadata = { ...existing, approval: { status: approval.status, by: approval.by, timestamp: now }, updatedAt: now };
     // The same rule as an update: never write what validate rejects.

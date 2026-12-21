@@ -2,6 +2,7 @@
 // confused: only "not there" counts as missing.
 import { constants as fsConstants } from 'node:fs';
 import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
 import { escapeText, plainFsReason } from './text.js';
 import { KiError } from './types.js';
 /** True when `error` is a file-system error with one of these codes. */
@@ -53,6 +54,14 @@ export async function makeStore(home) {
     await fs.mkdir(home, { recursive: true }).catch((error) => {
         throw storeCannotBeMade(home, error);
     });
+}
+/** Refuses to write into an item whose folder, or whose `artifacts` entry, is a link or a file: it is not ours to follow. */
+export async function assertRealFolder(ctx, { dir, slug }) {
+    for (const target of [dir, path.join(dir, 'artifacts')]) {
+        const st = await fs.lstat(target).catch(() => undefined);
+        if (st !== undefined && !st.isDirectory())
+            throw new KiError(`"${slug}" cannot be written: ${path.relative(ctx.home, target)} is not a regular folder.`);
+    }
 }
 /** lstat of an entry; undefined only when it is not there. No permission is an error, never "missing". */
 export async function lstatIfThere(target, unreadable) {

@@ -61,6 +61,7 @@ flowchart TD
   validate --> metadata
   read --> files["files.ts<br/>shared file steps"]
   write --> files
+  approve --> files
   validate --> files
   approve --> paths
   read --> paths
@@ -76,7 +77,7 @@ out.
 | `types.ts`     | The shared types, the limits, `KiError`, and `StoreContext`.                |
 | `paths.ts`     | The store folder (`KI_HOME`), the slug rule and the artifact name rule.     |
 | `metadata.ts`  | Checks `metadata.json` and a caller's input. `validateMetadata` lives here. |
-| `files.ts`     | Small file calls every writer needs: place a file only if its name is free, make the store folder, say when its path holds something else. |
+| `files.ts`     | Small file calls every writer needs: place a file only if its name is free, refuse an item folder that is a link, make the store folder, say when its path holds something else. |
 | `read.ts`      | List and read. A missing store is an empty list.                            |
 | `write.ts`     | Create or update one item under its lock, with the undo.                    |
 | `approve.ts`   | Set the approval of one item under its lock, with `write.ts`'s safe write.  |
