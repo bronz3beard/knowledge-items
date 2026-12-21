@@ -283,6 +283,10 @@ Every client needs the same three things:
 
 Leave `env` out to use `~/.knowledge-items`.
 
+The server's texts never show the store folder's path, which holds your home
+folder's name: they say "the store folder (KI_HOME)". The command line shows
+the path.
+
 Size limits of the server: a summary of at most 2,000 characters, each
 artifact at most 256 KB, and a whole request under 10 MB. The first two are
 refused with a plain error. A request over 10 MB cannot be answered: the

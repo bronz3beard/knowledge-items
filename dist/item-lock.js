@@ -24,10 +24,12 @@ function heldBy(holder) {
 /** Runs `work` while this process holds the lock of item `slug`. The lock is given back whatever happens. */
 export async function locked(ctx, { slug, work }) {
     const waitMs = ctx.lock.waitMs ?? LOCK_WAIT_MS;
+    // The command line names a folder by its path; the MCP text (withoutPath) by its name in the store folder.
+    const both = (say) => new KiError(say((prefix) => `"${escapeText(path.join(ctx.home, `${prefix}${slug}`))}"`), { withoutPath: say((prefix) => `"${prefix}${slug}" in the store folder (KI_HOME)`) });
     const release = await acquireLock({ home: ctx.home, slug, ...ctx.lock }).catch((error) => {
         // A link or a file at the lock's name is not ours: it is not read, followed, moved or deleted.
         if (error instanceof LockBlocked) {
-            throw new KiError(`"${escapeText(path.join(ctx.home, `${LOCK_PREFIX}${slug}`))}" is not a folder made by this package: it is a link or a file. Nothing was changed. Remove it, then try again.`);
+            throw both((folder) => `${folder(LOCK_PREFIX)} is not a folder made by this package: it is a link or a file. Nothing was changed. Remove it, then try again.`);
         }
         // The store folder itself cannot be used. The file system's own error names the whole path; this does not.
         if (typeof error?.code === 'string')
@@ -35,10 +37,12 @@ export async function locked(ctx, { slug, work }) {
         if (!(error instanceof LockBusy))
             throw error;
         // This package deletes only the lock of a process that ran on this machine and is gone. Any other is for a person.
-        const folder = (prefix) => `"${escapeText(path.join(ctx.home, `${prefix}${slug}`))}"`;
-        const toDelete = error.holder.kind === 'gone' ? `${folder(LOCK_PREFIX)}, and the folder ${folder(CLEAR_PREFIX)} if it is there,` : folder(LOCK_PREFIX);
-        throw new KiError(`"${slug}" was not written: its lock folder was not free within ${waitMs / 1000} seconds. ${heldBy(error.holder)} Nothing was changed. ` +
-            `If another program is writing this item, try again when it is done. If no program is, delete the folder ${toDelete} and try again.`);
+        const { holder } = error;
+        throw both((folder) => {
+            const toDelete = holder.kind === 'gone' ? `${folder(LOCK_PREFIX)}, and the folder ${folder(CLEAR_PREFIX)} if it is there,` : folder(LOCK_PREFIX);
+            return (`"${slug}" was not written: its lock folder was not free within ${waitMs / 1000} seconds. ${heldBy(holder)} Nothing was changed. ` +
+                `If another program is writing this item, try again when it is done. If no program is, delete the folder ${toDelete} and try again.`);
+        });
     });
     try {
         return await work();

@@ -1,7 +1,7 @@
 // The MCP server shows its texts to a model. The store's path holds the user's home folder name, so no MCP text
 // may hold it: the texts say "the store folder (KI_HOME)". The command line keeps the path (store-path.test.ts).
 import assert from 'node:assert/strict';
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
@@ -61,6 +61,16 @@ describe('no MCP text holds the store path', () => {
     const texts = await everyText(path.join(parent, 'store'));
     noPathIn(texts);
     assert.deepEqual(new Set(texts), new Set(['The store folder (KI_HOME) cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).']));
+  });
+
+  it('a file at the name of the lock: the lock is named in the store folder, and removing it lets the create through', async () => {
+    const home = tempDir('store');
+    writeFileSync(path.join(home, '.lock-x'), 'x');
+    const texts = await everyText(home);
+    noPathIn(texts);
+    assert.equal(texts.at(-1), '".lock-x" in the store folder (KI_HOME) is not a folder made by this package: it is a link or a file. Nothing was changed. Remove it, then try again.');
+    rmSync(path.join(home, '.lock-x'));
+    assert.match((await everyText(home)).at(-1) ?? '', /^Successfully created\/updated knowledge item: x /);
   });
 
   it('a store that cannot be made, and a link to a folder that cannot be reached', { skip: !notRoot }, async () => {

@@ -223,10 +223,11 @@ function snapshotOfNames(home: string): string[] {
 }
 
 describe('the command line and the MCP server show the same refusal', () => {
-  it('with the folder to delete, and nothing else on stderr', async () => {
+  it('with the folder to delete, by its path on the command line and by its name in the store folder in MCP', async () => {
     const home = tempDir('store');
     plantLock(home);
     const expected = refusal(home, 'It has no owner file this package can use, so nobody can tell whose it is.').replace('0.2 seconds', '10 seconds');
+    const expectedMcp = expected.replace(`"${lockOf(home)}"`, '".lock-x" in the store folder (KI_HOME)');
     const cli = new Promise<{ code: number | null; err: string }>((resolve) => {
       const child = spawn(process.execPath, [BUILT_CLI, 'create', 'x', '--summary', 's'], { env: childEnv(home), cwd: home });
       let err = '';
@@ -237,7 +238,7 @@ describe('the command line and the MCP server show the same refusal', () => {
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER], env: childEnv(home), cwd: home }));
     try {
       const result = (await client.callTool({ name: 'create_knowledge_item', arguments: { slug: 'x', summary: 's', artifacts: [] } })) as { isError?: boolean; content: Array<{ text: string }> };
-      assert.deepEqual([result.isError, result.content[0]?.text], [true, expected]);
+      assert.deepEqual([result.isError, result.content[0]?.text], [true, expectedMcp]);
     } finally {
       await client.close();
     }

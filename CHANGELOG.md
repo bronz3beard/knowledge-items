@@ -10,9 +10,10 @@ one.
   folder can be made. They still exit with code 0, and stdout (also with
   `--json`) is unchanged. The MCP tool `list_knowledge_items` says the same
   in a second text; the first text is still the JSON list.
-- The MCP server's messages about the store folder do not show its path to
-  the model, as the path holds the user's home folder name: they say "the
-  store folder (KI_HOME)". The command line still shows the path. New: the
+- The MCP server's texts do not show the store's path to the model, as the
+  path holds the user's home folder name: they say "the store folder
+  (KI_HOME)", and name a lock folder as `".lock-<slug>" in the store folder
+  (KI_HOME)`. The command line still shows the path. New: the
   optional `withoutPath` text of a `KiError`.
 - A copy with nothing to copy no longer makes an empty store folder.
 - A copy whose store folder cannot be made stops with one `KiError` that says
