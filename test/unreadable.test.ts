@@ -30,7 +30,7 @@ describe('one unreadable entry', () => {
     try {
       const result = run(home, ['validate']);
       assert.equal(result.code, 1);
-      assert.deepEqual(result.out.trimEnd().split('\n'), ['a: ok', 'b: ok', 'c: artifacts cannot be read (permission denied)', 'd: ok', 'e: ok']);
+      assert.deepEqual(result.out.trimEnd().split('\n'), ['a: ok', 'b: ok', 'c: artifacts cannot be read (permission denied). Check the permissions of the folder, or remove the item', 'd: ok', 'e: ok']);
       assert.equal(result.err, '');
       noRawError(result.out);
       const all = await service.validateAll();
@@ -46,7 +46,7 @@ describe('one unreadable entry', () => {
     await service.upsertKnowledgeItem({ slug: 'locked', summary: 's', projectName: 'p', artifacts: [] });
     chmodSync(path.join(home, 'locked', 'metadata.json'), 0o000);
     try {
-      assert.deepEqual((await service.validateKnowledgeItem('locked')).errors, ['metadata.json cannot be read (permission denied)']);
+      assert.deepEqual((await service.validateKnowledgeItem('locked')).errors, ['metadata.json cannot be read (permission denied). Check the permissions of the file, or remove the item']);
       await assert.rejects(service.readKnowledgeItem('locked'), /^KiError: metadata\.json of "locked" cannot be read \(permission denied\)\.$/);
       const read = run(home, ['read', 'locked']);
       assert.equal(read.err, 'metadata.json of "locked" cannot be read (permission denied).\n');

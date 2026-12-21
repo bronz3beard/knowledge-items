@@ -65,7 +65,7 @@ export async function validateKnowledgeItem(home, slug) {
     }
     catch (error) {
         if (!hasCode(error, 'ENOENT')) {
-            errors.push(`the item cannot be read (${plainFsReason(error)})`);
+            errors.push(`the item cannot be read (${plainFsReason(error)}). Check the permissions of its folder, or remove the item`);
             return done();
         }
     }
@@ -75,7 +75,7 @@ export async function validateKnowledgeItem(home, slug) {
         errors.push(wrongEntry({ what: 'metadata.json', entry: meta, kind: 'regular file', inside: "the item's folder" }));
     else {
         const text = await fs.readFile(path.join(itemDir, 'metadata.json'), 'utf8').catch((error) => {
-            errors.push(`metadata.json cannot be read (${plainFsReason(error)})`);
+            errors.push(`metadata.json cannot be read (${plainFsReason(error)}). Check the permissions of the file, or remove the item`);
             return undefined;
         });
         if (text !== undefined) {
@@ -85,7 +85,7 @@ export async function validateKnowledgeItem(home, slug) {
                 warnings.push(...check.warnings);
             }
             catch {
-                errors.push('metadata.json is not valid JSON');
+                errors.push('metadata.json is not valid JSON. Fix the file, or remove the item');
             }
         }
         if (meta.size > READER_MAX_FILE_BYTES)
@@ -97,7 +97,7 @@ export async function validateKnowledgeItem(home, slug) {
         errors.push(wrongEntry({ what: 'artifacts', entry: art, kind: 'folder', inside: "the item's folder" }));
     const entries = art?.isDirectory()
         ? await fs.readdir(artifactsDir, { withFileTypes: true }).catch((error) => {
-            errors.push(`artifacts cannot be read (${plainFsReason(error)})`);
+            errors.push(`artifacts cannot be read (${plainFsReason(error)}). Check the permissions of the folder, or remove the item`);
             return undefined;
         })
         : undefined;

@@ -47,8 +47,8 @@ ok: 38 files, identical
 
 [3/4] Run the tests
 ...
-ℹ tests 303
-ℹ pass 303
+ℹ tests 305
+ℹ pass 305
 ℹ fail 0
 
 [4/4] Scan the files for secrets, home paths and extra private words
@@ -127,7 +127,7 @@ test/reader-compat.test.ts      the format against a strict outside reader
 test/no-store.test.ts           no store folder: every call works, says why, and creates nothing
 test/skipped-items.test.ts      folders that are not complete items: left out of the list, and counted
 test/store-path.test.ts         a store path that holds a file or a link to nothing, or where the store cannot be made or read
-test/validate-advice.test.ts    validate's way out of a link or a wrong entry, each followed once
+test/validate-advice.test.ts    validate's way out of a link, a wrong entry or an entry it cannot read, each followed once
 test/cli.test.ts                the command, run as a real process
 test/mcp-server.test.ts         the server, over real stdio with a real MCP client
 test/mcp-limits.test.ts         the server's size limits
@@ -173,7 +173,7 @@ network or git.
 | `no-store.test.ts`       | With no store folder, `list` and `validate` print nothing on stdout, say on stderr that the folder does not exist yet, and exit 0; an empty store folder says nothing. The library lists nothing and reads nothing; `read`, `approve` and `validate` of one item say "not found (the store folder does not exist yet)", in the library, on the command line and, for `read`, in the MCP tool. The MCP tool lists no items as JSON, with no error, and says in a second text that the store folder (KI_HOME) does not exist yet, without its path; with an empty store folder it gives the list alone. None of these makes a folder; the first create makes the store. |
 | `skipped-items.test.ts`  | Folders that are not complete items are named by `listKnowledgeItemsReport`. The command lists the good item and says on stderr how many folders it passed over, in the singular for one, and to run the command line's `validate`; the MCP tool gives the count as a second text that says a person runs it. A store with none says nothing. |
 | `store-path.test.ts`     | A file, and a link to nothing, at the store's path: list, validate, read, approve and create each say that the store folder is not a folder. A link to a folder that cannot be reached, a folder above the store with no permission (with a store in it or not), and a link above it to such a folder: each names the store and says "cannot be read (permission denied)", never "not a folder" or "cannot be made", and after the permission is given back a create works. A store with mode 000: list, read, approve and validate say the same; create says the store cannot be written. A file above the store's path: each says that a part of its path is a file, and after that file is moved a create works. A link to nothing above it: create says the store cannot be made because a part of its path is not a folder, and after the link's folder is made a create works. The command line gives the same message, and another `KI_HOME` works. `EEXIST` is given in plain words. |
-| `validate-advice.test.ts` | `validate` of an item that is a link or a file, a `metadata.json` that is a link, a folder or missing, an `artifacts` that is a link or a file, an artifact that is a link or a folder: each message says what to do, and doing it once leaves a valid item (or, for a file, no item). |
+| `validate-advice.test.ts` | `validate` of an item that is a link or a file, a `metadata.json` that is a link, a folder or missing, an `artifacts` that is a link or a file, an artifact that is a link or a folder, a `metadata.json` that is not valid JSON, and an item folder, `metadata.json` or `artifacts` with no permission: each message says what to do, and doing it once leaves a valid item (or, for a file, no item). |
 | `cli.test.ts`            | The command creates, lists, reads, approves and validates, as text and as JSON. Bad slugs give a plain message with no stack trace and exit code 1. An unknown command gives the usage text and exit code 2.                                                                                                                                         |
 | `mcp-server.test.ts`     | The server offers exactly the four tools. The tool text says that items are shared across all projects and that the project is an optional tag. A real client creates, lists, approves and reads an item. Bad slugs, a missing item, bad input and an unknown tool each give a plain error, and the server keeps running.                                                                                                                                 |
 | `spec.test.ts`           | The JSON Schema, the written spec, the README and the code agree on the required fields, the approval states and the slug rule. The version is the same in `package.json`, `package-lock.json`, the code and the changelog.                                                                                                                          |

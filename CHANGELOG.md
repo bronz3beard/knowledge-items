@@ -53,8 +53,11 @@ one.
 - `validate` says what to do when an item, its `metadata.json`, its
   `artifacts` folder or an entry in that folder is a link (replace the link
   with what it points to, or delete it) or not the kind of entry it should be
-  (move it out, or delete it), and when `metadata.json` is missing (create the
-  item again with the same slug, or delete its folder).
+  (move it out, or delete it), when `metadata.json` is missing (create the
+  item again with the same slug, or delete its folder), when it is not valid
+  JSON (fix the file, or remove the item), and when the item's folder,
+  `metadata.json` or `artifacts` cannot be read (check its permissions, or
+  remove the item).
 - The README is now a user guide: what an item is, why use one, where the
   store is and how to move it, how to work with no items, a first item step by
   step, approving, deleting, and how these items differ from Antigravity's.

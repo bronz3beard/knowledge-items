@@ -63,11 +63,11 @@ describe('no permission is not "missing"', () => {
     await service.upsertKnowledgeItem({ slug: 'open', summary: 's', projectName: 'p', artifacts: [] });
     chmodSync(path.join(home, 'locked'), 0o000);
     try {
-      assert.deepEqual((await service.validateKnowledgeItem('locked')).errors, ['the item cannot be read (permission denied)']);
+      assert.deepEqual((await service.validateKnowledgeItem('locked')).errors, ['the item cannot be read (permission denied). Check the permissions of its folder, or remove the item']);
       await assert.rejects(service.readKnowledgeItem('locked'), /^KiError: "locked" cannot be read \(permission denied\)\.$/);
       await assert.rejects(service.upsertKnowledgeItem({ slug: 'locked', summary: 'new', artifacts: [] }), /"locked" cannot be read \(permission denied\)/);
       assert.equal(run(home, ['read', 'locked']).err, '"locked" cannot be read (permission denied).\n');
-      assert.deepEqual(run(home, ['validate']).out.trimEnd().split('\n'), ['locked: the item cannot be read (permission denied)', 'open: ok']);
+      assert.deepEqual(run(home, ['validate']).out.trimEnd().split('\n'), ['locked: the item cannot be read (permission denied). Check the permissions of its folder, or remove the item', 'open: ok']);
     } finally {
       chmodSync(path.join(home, 'locked'), 0o755);
     }

@@ -1,7 +1,7 @@
-// Every validate message about a link, or about an entry of the wrong kind, says what to do. Each test follows that
-// advice once, and the item is then valid.
+// Every validate message about a link, an entry of the wrong kind, or an entry it cannot read, says what to do. Each
+// test follows that advice once, and the item is then valid.
 import assert from 'node:assert/strict';
-import { mkdirSync, renameSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, rmSync, statSync, symlinkSync, unlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { tempDir } from './helpers.js';
@@ -9,6 +9,7 @@ import { KiService } from '../src/index.js';
 
 const LINK_TO_FOLDER = 'Replace the link with the folder it points to, or delete the link';
 const LINK_TO_FILE = 'Replace the link with the file it points to, or delete the link';
+const notRoot = process.platform !== 'win32' && process.getuid?.() !== 0;
 
 /** A store with one good item `x` that has the artifact a.md, and a folder outside the store. */
 async function storeWithItem(): Promise<{ service: KiService; item: string; outside: string }> {
@@ -84,5 +85,34 @@ describe('validate says how to fix a link or an entry of the wrong kind', () => 
     assert.deepEqual(await errorsOf(service), ['artifacts/sub is not a regular file. Move it out of the artifacts folder, or delete it']);
     rmSync(path.join(item, 'artifacts', 'sub'), { recursive: true });
     assert.deepEqual(await errorsOf(service), []);
+  });
+});
+
+describe('validate says how to fix an item it cannot read', () => {
+  it('metadata.json is not valid JSON: fixing the file makes the item valid', async () => {
+    const { service, item } = await storeWithItem();
+    writeFileSync(path.join(item, 'metadata.json'), '{no');
+    assert.deepEqual(await errorsOf(service), ['metadata.json is not valid JSON. Fix the file, or remove the item']);
+    writeFileSync(path.join(item, 'metadata.json'), JSON.stringify({ summary: 's', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z' }));
+    assert.deepEqual(await errorsOf(service), []);
+  });
+
+  it('the item folder, metadata.json or artifacts has no permission: giving it back makes the item valid', { skip: !notRoot }, async () => {
+    const { service, item } = await storeWithItem();
+    const cases: Array<[string, string]> = [
+      [item, 'the item cannot be read (permission denied). Check the permissions of its folder, or remove the item'],
+      [path.join(item, 'metadata.json'), 'metadata.json cannot be read (permission denied). Check the permissions of the file, or remove the item'],
+      [path.join(item, 'artifacts'), 'artifacts cannot be read (permission denied). Check the permissions of the folder, or remove the item'],
+    ];
+    for (const [entry, message] of cases) {
+      const mode = statSync(entry).mode & 0o777;
+      chmodSync(entry, 0o000);
+      try {
+        assert.deepEqual(await errorsOf(service), [message]);
+      } finally {
+        chmodSync(entry, mode);
+      }
+      assert.deepEqual(await errorsOf(service), []);
+    }
   });
 });
