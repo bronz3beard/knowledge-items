@@ -79,9 +79,10 @@ describe('no MCP text holds the store path', () => {
     assert.match((await everyText(home)).at(-1) ?? '', /^Successfully created\/updated knowledge item: x /);
   });
 
-  it('a store that cannot be made, and a link to a folder that cannot be reached', { skip: !notRoot }, async () => {
+  it('a store that cannot be made, a link to a folder that cannot be reached, and no permission on the store or above it', { skip: !notRoot }, async () => {
     const dir = tempDir('odd');
     mkdirSync(path.join(dir, 'locked', 'inner'), { recursive: true });
+    mkdirSync(path.join(dir, 'own'));
     symlinkSync(path.join(dir, 'locked', 'inner'), path.join(dir, 'link'));
     chmodSync(path.join(dir, 'locked'), 0o555);
     try {
@@ -89,11 +90,17 @@ describe('no MCP text holds the store path', () => {
       noPathIn(made);
       assert.equal(made.at(-1), 'The store folder (KI_HOME) cannot be made (permission denied). Use another store folder (KI_HOME), or fix that path.');
       chmodSync(path.join(dir, 'locked'), 0o000);
-      const reached = await everyText(path.join(dir, 'link'));
-      noPathIn(reached);
-      assert.equal(reached[0], 'The store folder (KI_HOME) cannot be read (permission denied). Check that path and its permissions, or use another store folder (KI_HOME).');
+      chmodSync(path.join(dir, 'own'), 0o000);
+      const cannotRead = 'The store folder (KI_HOME) cannot be read (permission denied). Check that path and its permissions, or use another store folder (KI_HOME).';
+      // A link to a folder that cannot be reached, a store in a folder with no permission, a store with none: list, read, approve.
+      for (const home of [path.join(dir, 'link'), path.join(dir, 'locked', 'inner'), path.join(dir, 'own')]) {
+        const texts = await everyText(home);
+        noPathIn(texts);
+        assert.deepEqual(texts.slice(0, 3), [cannotRead, cannotRead, cannotRead], home);
+      }
     } finally {
       chmodSync(path.join(dir, 'locked'), 0o755);
+      chmodSync(path.join(dir, 'own'), 0o755);
     }
   });
 });

@@ -78,10 +78,10 @@ describe('no permission is not "missing"', () => {
     await new KiService({ home }).upsertKnowledgeItem({ slug: 'x', summary: 's', artifacts: [] });
     chmodSync(home, 0o000);
     try {
-      for (const args of [['list'], ['read', 'x'], ['validate'], ['validate', 'x']]) {
+      for (const args of [['list'], ['read', 'x'], ['approve', 'x', '--status', 'draft'], ['validate'], ['validate', 'x']]) {
         const result = run(home, args);
         assert.equal(result.code, 1, args.join(' '));
-        assert.equal(result.err, 'The store folder cannot be read (permission denied).\n', args.join(' '));
+        assert.equal(result.err, `The store folder ${home} cannot be read (permission denied). Check that path and its permissions, or use another store folder (KI_HOME).\n`, args.join(' '));
       }
     } finally {
       chmodSync(home, 0o755);

@@ -3,7 +3,7 @@
 // and metadata.json last: a reader may see some new artifacts with the old metadata. See "Limits" in ARCHITECTURE.md.
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { hasCode, lstatIfThere, storeIsMissing, storeNotAFolder } from './files.js';
+import { hasCode, lstatIfThere, storeCannotBeRead, storeIsMissing, storeNotAFolder } from './files.js';
 import { isRecord, parseJson } from './metadata.js';
 import { assertSlug, isValidSlug } from './paths.js';
 import { plainFsReason } from './text.js';
@@ -69,7 +69,7 @@ export async function itemFolders(home) {
             throw notAFolder;
         if (hasCode(error, 'ENOENT'))
             return [];
-        throw new KiError(`The store folder cannot be read (${plainFsReason(error)}).`);
+        throw storeCannotBeRead(home, error);
     }
 }
 /**
@@ -83,13 +83,13 @@ export async function whyNoItem(home, slug) {
 }
 /** The parsed metadata.json of an item; undefined when the item or the file is not there. */
 export async function readMetadata(home, slug) {
-    const dir = await lstatIfThere(path.join(home, slug), 'The store folder');
+    const dir = await lstatIfThere(path.join(home, slug), (error) => storeCannotBeRead(home, error));
     if (dir === undefined)
         return undefined;
     if (!dir.isDirectory())
         throw new KiError(`"${slug}" is not a regular folder in the store, so it is not read or written.`);
     const file = path.join(home, slug, 'metadata.json');
-    const st = await lstatIfThere(file, `"${slug}"`);
+    const st = await lstatIfThere(file, (error) => new KiError(`"${slug}" cannot be read (${plainFsReason(error)}).`));
     if (st === undefined)
         return undefined;
     if (!st.isFile())
@@ -110,7 +110,7 @@ export async function readMetadata(home, slug) {
 }
 /** True when the store holds an entry named `slug`, whatever it is. */
 export async function hasFolder(home, slug) {
-    return (await lstatIfThere(path.join(home, slug), 'The store folder')) !== undefined;
+    return (await lstatIfThere(path.join(home, slug), (error) => storeCannotBeRead(home, error))) !== undefined;
 }
 /** Names of the regular files in a folder, sorted; none when the folder is missing or is a link. */
 export async function regularFiles(dir) {

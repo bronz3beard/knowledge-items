@@ -1,6 +1,6 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { hasCode, lstatIfThere, storeNotAFolder } from './files.js';
+import { hasCode, lstatIfThere, storeCannotBeRead, storeNotAFolder } from './files.js';
 import { CLEAR_PREFIX, lockIsHeld } from './lock.js';
 import { parseJson, validateMetadata } from './metadata.js';
 import { assertSlug, isValidSlug } from './paths.js';
@@ -23,7 +23,7 @@ export async function validateKnowledgeItem(home, slug) {
     const errors = [];
     const warnings = [];
     const done = () => ({ slug, ok: errors.length === 0, errors, warnings });
-    const item = await lstatIfThere(itemDir, 'The store folder');
+    const item = await lstatIfThere(itemDir, (error) => storeCannotBeRead(home, error));
     if (item === undefined)
         throw (await storeNotAFolder(home)) ?? new KiError(await read.notFoundMessage(home, slug));
     const inStore = (await fs.readdir(home)).sort();

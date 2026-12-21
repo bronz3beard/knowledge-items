@@ -30,21 +30,26 @@ export async function placeIfFree(source, target) {
 }
 /** An error about the store folder: with its path for the command line, and without it for the MCP server. */
 const storeError = (home, rest) => new KiError(`The store folder ${escapeText(home)} ${rest}`, { withoutPath: `The store folder (KI_HOME) ${rest}` });
+/** The error for a store folder that is there, or may be, but cannot be read or reached, for example for lack of permission. */
+export const storeCannotBeRead = (home, error) => storeError(home, `cannot be read (${plainFsReason(error)}). Check that path and its permissions, or use another store folder (KI_HOME).`);
 /**
  * The error to throw when something is at the store's path but it is not a folder: a file, or a link to nothing or
- * to a file. A link whose folder cannot be reached, for example for lack of permission, is said as that: it may be
- * a good link. So is a file above the store's path. Undefined when the store is a folder (or a link to one), or when
- * nothing is there.
+ * to a file. A link whose folder cannot be reached, or a store whose path cannot be followed, for example for lack
+ * of permission, is said as that: it may be a good store. So is a file above the store's path. Undefined when the
+ * store is a folder (or a link to one), or when nothing is there.
  */
 export async function storeNotAFolder(home) {
     try {
         await fs.lstat(home);
     }
     catch (error) {
-        // ENOTDIR from lstat: a part of the path above the store is a file (or a link to one). A link to nothing gives ENOENT.
-        if (!hasCode(error, 'ENOTDIR'))
+        // A link to nothing above the store gives ENOENT, as nothing there does.
+        if (hasCode(error, 'ENOENT'))
             return undefined;
-        return storeError(home, 'cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).');
+        // ENOTDIR from lstat: a part of the path above the store is a file (or a link to one).
+        if (hasCode(error, 'ENOTDIR'))
+            return storeError(home, 'cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).');
+        return storeCannotBeRead(home, error);
     }
     try {
         if ((await fs.stat(home)).isDirectory())
@@ -52,9 +57,8 @@ export async function storeNotAFolder(home) {
     }
     catch (error) {
         // Only these mean that no folder is behind the link.
-        if (!hasCode(error, 'ENOENT', 'ENOTDIR', 'ELOOP')) {
-            return storeError(home, `cannot be read (${plainFsReason(error)}). Check that path and its permissions, or use another store folder (KI_HOME).`);
-        }
+        if (!hasCode(error, 'ENOENT', 'ENOTDIR', 'ELOOP'))
+            return storeCannotBeRead(home, error);
     }
     return storeError(home, 'is not a folder. Move what is there, or use another store folder (KI_HOME).');
 }
@@ -85,7 +89,10 @@ export async function assertRealFolder(ctx, { dir, slug }) {
             throw new KiError(`"${slug}" cannot be written: ${path.relative(ctx.home, target)} is not a regular folder.`);
     }
 }
-/** lstat of an entry; undefined only when it is not there. No permission is an error, never "missing". */
+/**
+ * lstat of an entry; undefined only when it is not there. No permission is an error, never "missing": the one
+ * `unreadable` makes from the file system's error.
+ */
 export async function lstatIfThere(target, unreadable) {
     try {
         return await fs.lstat(target);
@@ -93,6 +100,6 @@ export async function lstatIfThere(target, unreadable) {
     catch (error) {
         if (hasCode(error, 'ENOENT', 'ENOTDIR'))
             return undefined;
-        throw new KiError(`${unreadable} cannot be read (${plainFsReason(error)}).`);
+        throw unreadable(error);
     }
 }

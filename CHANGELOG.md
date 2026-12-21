@@ -30,7 +30,13 @@ one.
   made is named with the reason. A link to a folder that cannot be reached,
   for example for lack of permission, is said as that ("cannot be read"),
   not as "not a folder". A file above the store's path is named by every
-  call: "a part of its path is a file".
+  call: "a part of its path is a file". A store folder that cannot be read,
+  or whose path cannot be followed, for example for lack of permission on it
+  or on a folder above it, gets one message from list, read, approve and
+  validate, with its path and a way out: "cannot be read (permission
+  denied). Check that path and its permissions, or use another store folder
+  (KI_HOME)." They said "The store folder cannot be read" with neither, and
+  a create said "cannot be made" for a store that may well be there.
 - `readKnowledgeItem` now throws a `KiError` for a folder in the store that has
   no `metadata.json`, and says how to fix it, where it returned `null` as for
   an item that does not exist. `read` and `approve` on the command line and in

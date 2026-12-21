@@ -10,11 +10,13 @@ export declare function renameLostToExisting(error: unknown, target: string): Pr
  * source), an exclusive copy does the same.
  */
 export declare function placeIfFree(source: string, target: string): Promise<void>;
+/** The error for a store folder that is there, or may be, but cannot be read or reached, for example for lack of permission. */
+export declare const storeCannotBeRead: (home: string, error: unknown) => KiError;
 /**
  * The error to throw when something is at the store's path but it is not a folder: a file, or a link to nothing or
- * to a file. A link whose folder cannot be reached, for example for lack of permission, is said as that: it may be
- * a good link. So is a file above the store's path. Undefined when the store is a folder (or a link to one), or when
- * nothing is there.
+ * to a file. A link whose folder cannot be reached, or a store whose path cannot be followed, for example for lack
+ * of permission, is said as that: it may be a good store. So is a file above the store's path. Undefined when the
+ * store is a folder (or a link to one), or when nothing is there.
  */
 export declare function storeNotAFolder(home: string): Promise<KiError | undefined>;
 /** True when nothing at all is at the store's path. Most users never make a store, so that is a normal state. */
@@ -31,5 +33,8 @@ export declare function assertRealFolder(ctx: StoreContext, { dir, slug }: {
     dir: string;
     slug: string;
 }): Promise<void>;
-/** lstat of an entry; undefined only when it is not there. No permission is an error, never "missing". */
-export declare function lstatIfThere(target: string, unreadable: string): Promise<Stats | undefined>;
+/**
+ * lstat of an entry; undefined only when it is not there. No permission is an error, never "missing": the one
+ * `unreadable` makes from the file system's error.
+ */
+export declare function lstatIfThere(target: string, unreadable: (error: unknown) => KiError): Promise<Stats | undefined>;

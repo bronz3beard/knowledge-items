@@ -11,6 +11,9 @@ import { plainFsReason } from '../src/text.js';
 
 const notRoot = process.platform !== 'win32' && process.getuid?.() !== 0;
 const notAFolder = (home: string): string => `The store folder ${home} is not a folder. Move what is there, or use another store folder (KI_HOME).`;
+const cannotRead = (home: string): string =>
+  `The store folder ${home} cannot be read (permission denied). Check that path and its permissions, or use another store folder (KI_HOME).`;
+const createX = async (home: string): Promise<string> => (await new KiService({ home }).upsertKnowledgeItem({ slug: 'x', summary: 's', artifacts: [] })).slug;
 
 /** Every call of the library on `home`, each with what it threw. */
 async function everyCall(home: string): Promise<Record<string, string>> {
@@ -50,15 +53,39 @@ describe('a store path that is not a folder', () => {
     symlinkSync(path.join(dir, 'outer', 'inner'), home);
     chmodSync(path.join(dir, 'outer'), 0o000);
     try {
-      const cannotRead = `The store folder ${home} cannot be read (permission denied). Check that path and its permissions, or use another store folder (KI_HOME).`;
-      const itemCannotRead = 'The store folder cannot be read (permission denied).';
-      assert.deepEqual(await everyCall(home), {
-        ...allSay(cannotRead),
-        ...Object.fromEntries(['read', 'approve', 'validate'].map((n) => [n, itemCannotRead])),
-      });
+      assert.deepEqual(await everyCall(home), allSay(cannotRead(home)));
     } finally {
       chmodSync(path.join(dir, 'outer'), 0o755);
     }
+  });
+
+  it('no permission above it, with or without a store there, or a link above it to such a folder: every call names the store and says "cannot be read", never "cannot be made"; giving the permission back works', { skip: !notRoot }, async () => {
+    const dir = tempDir('odd');
+    mkdirSync(path.join(dir, 'locked', 'store'), { recursive: true });
+    mkdirSync(path.join(dir, 'empty'));
+    symlinkSync(path.join(dir, 'locked'), path.join(dir, 'link'));
+    const homes = [path.join(dir, 'locked', 'store'), path.join(dir, 'link', 'store'), path.join(dir, 'empty', 'store')];
+    chmodSync(path.join(dir, 'locked'), 0o000);
+    chmodSync(path.join(dir, 'empty'), 0o000);
+    try {
+      for (const home of homes) assert.deepEqual(await everyCall(home), allSay(cannotRead(home)), home);
+    } finally {
+      chmodSync(path.join(dir, 'locked'), 0o755);
+      chmodSync(path.join(dir, 'empty'), 0o755);
+    }
+    for (const home of homes) assert.equal(await createX(home), 'x');
+  });
+
+  it('a store with mode 000: list, read, approve and validate name it and say "cannot be read"; giving the permission back works', { skip: !notRoot }, async () => {
+    const home = tempDir('store');
+    await createX(home);
+    chmodSync(home, 0o000);
+    try {
+      assert.deepEqual(await everyCall(home), { ...allSay(cannotRead(home)), create: 'The store folder cannot be written (permission denied). Nothing was changed.' });
+    } finally {
+      chmodSync(home, 0o755);
+    }
+    assert.deepEqual(await new KiService({ home }).listKnowledgeItems(), [{ slug: 'x', summary: 's', projectName: undefined }]);
   });
 
   it('a file above it: every call names the store, says a part of its path is a file, and moving that file works', async () => {
