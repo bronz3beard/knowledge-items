@@ -78,7 +78,7 @@ out.
 | `paths.ts`     | The store folder (`KI_HOME`), the slug rule and the artifact name rule.     |
 | `metadata.ts`  | Checks `metadata.json` and a caller's input. `validateMetadata` lives here. |
 | `files.ts`     | Small file calls every writer needs: place a file only if its name is free, refuse an item folder that is a link, make the store folder, say when its path holds something else. |
-| `read.ts`      | List and read. A missing store is an empty list.                            |
+| `read.ts`      | List and read. A missing store is an empty list. A store path that is not a folder, or that cannot be read, is an error that says so. |
 | `write.ts`     | Create or update one item under its lock, with the undo.                    |
 | `approve.ts`   | Set the approval of one item under its lock, with `write.ts`'s safe write.  |
 | `item-lock.ts` | Takes an item's lock around a write and turns lock errors into messages.    |

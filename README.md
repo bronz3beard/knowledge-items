@@ -106,9 +106,8 @@ The folder does not have to exist. It is made by the first `create`.
 
 Google Antigravity, a coding tool built around AI agents, has its own
 "knowledge items". This package takes the idea and a similar folder shape,
-as third parties describe it. It is
-not Google's code. It does not read or write Antigravity's folder, and its
-code names no editor's folder.
+as third parties describe it. It is not Google's code. It does not read or
+write Antigravity's folder, and its code names no editor's folder.
 
 What the sources say about Antigravity's items:
 

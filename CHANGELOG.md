@@ -54,6 +54,9 @@ one.
 - `src/store.ts` is split into one file per job; see "Inside the library" in
   `ARCHITECTURE.md`. The split changes no export and no behaviour.
 - Every exported function and type has a JSDoc comment.
+- `spec/format-v1.md` and `ARCHITECTURE.md` now say that a reader may see
+  part of an update, as an update places its files one by one. They said a
+  reader never sees half of one.
 
 ## 1.0.0
 

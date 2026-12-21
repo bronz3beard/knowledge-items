@@ -111,8 +111,9 @@ show an item without the tag, and a strict reader may pass over it.
    fields you do not know.
 2. **Write to a temp name, then rename.** Write a new file under a temp name in
    the store, then rename it over the old one. Build a new item in a temp
-   folder, then rename the folder to its slug. A reader then never sees half a
-   file or half an item.
+   folder, then rename the folder to its slug. A reader then sees a new item
+   whole or not at all, and a replaced file old or new. An update places its
+   files one by one, so a reader may see part of an update.
 3. **Check the slug and every artifact name** before joining them to a path.
 4. **Never write a link.**
 
