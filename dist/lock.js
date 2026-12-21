@@ -138,7 +138,7 @@ async function tryTake(home, lock) {
  * Moves the lock that was seen away and deletes it. What was moved is looked at first: anything else, and anything
  * that cannot be deleted, is put back and the lock is not removed.
  */
-async function removeLock(home, lock, seen) {
+async function removeLock({ home, lock, seen }) {
     const gone = tempName(home);
     try {
         await fs.rename(lock, gone);
@@ -169,7 +169,7 @@ async function clearGone(o) {
     }
     try {
         if (sameLock(o.seen, await look(o.lock).catch(() => undefined)))
-            await removeLock(o.home, o.lock, o.seen);
+            await removeLock(o);
     }
     finally {
         await fs.rmdir(right).catch(() => undefined);
@@ -182,7 +182,7 @@ async function clearGone(o) {
 async function release(o) {
     for (let attempt = 0; attempt < 3; attempt++) {
         const seen = await look(o.lock).catch(() => undefined);
-        if (seen !== undefined && seen !== 'free' && seen.owner?.token === o.token && (await removeLock(o.home, o.lock, seen)))
+        if (seen !== undefined && seen !== 'free' && seen.owner?.token === o.token && (await removeLock({ home: o.home, lock: o.lock, seen })))
             return;
         await sleep(RETRY_MS);
     }

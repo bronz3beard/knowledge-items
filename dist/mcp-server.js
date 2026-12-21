@@ -87,7 +87,7 @@ const TOOLS = [
 const text = (value, isError = false) => ({ content: [{ type: 'text', text: value }], isError });
 /** A one-line result or message. Every stored or caller-given value in it is escaped here, at the way out. */
 const line = (value, isError = false) => text(escapeText(value), isError);
-async function callTool(service, name, args) {
+async function callTool(service, { name, args }) {
     switch (name) {
         case 'list_knowledge_items': {
             const projectName = typeof args.projectName === 'string' ? args.projectName : undefined;
@@ -146,7 +146,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
     try {
         // A new service for each call, so a bad KI_HOME is reported as that call's error.
-        return await callTool(new KiService(), request.params.name, request.params.arguments ?? {});
+        return await callTool(new KiService(), { name: request.params.name, args: request.params.arguments ?? {} });
     }
     catch (error) {
         if (error instanceof KiError)

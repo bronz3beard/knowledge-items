@@ -14,15 +14,16 @@ export async function setApproval(ctx: StoreContext, { slug, status, by }: { slu
   const notFound = async (): Promise<KiError> => (await read.whyNoItem(ctx.home, slug)) ?? new KiError(`Knowledge item "${slug}" was not found.`);
   // Looked up before the lock too: without an item there may be no store folder to hold a lock.
   if ((await read.readMetadata(ctx.home, slug)) === undefined) throw await notFound();
-  await locked(ctx, slug, async () => {
+  const work = async (): Promise<void> => {
     const existing = await read.readMetadata(ctx.home, slug);
     if (existing === undefined) throw await notFound();
-    await write.assertRealFolder(ctx, path.join(ctx.home, slug), slug);
+    await write.assertRealFolder(ctx, { dir: path.join(ctx.home, slug), slug });
     const now = ctx.now().toISOString();
     const metadata = { ...existing, approval: { status: approval.status, by: approval.by, timestamp: now }, updatedAt: now };
     // The same rule as an update: never write what validate rejects.
     const problems = validateMetadata(metadata).errors;
     if (problems.length > 0) throw new KiError(refusal({ slug, problems, call: 'approve' }));
-    await write.writeFileAtomic(ctx, path.join(ctx.home, slug, 'metadata.json'), JSON.stringify(metadata, null, 2));
-  });
+    await write.writeFileAtomic(ctx, { target: path.join(ctx.home, slug, 'metadata.json'), text: JSON.stringify(metadata, null, 2) });
+  };
+  await locked(ctx, { slug, work });
 }

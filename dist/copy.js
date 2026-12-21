@@ -78,7 +78,7 @@ export async function copyItemsFromRoots(options) {
     // The first item to copy makes the store. A store that cannot be made stops the run: no item could be copied.
     let storeMade = false;
     let stop;
-    const alreadyThere = async (source, target, slug) => {
+    const alreadyThere = async ({ source, target, slug }) => {
         ((await sameFiles(source, target)) ? report.present : report.conflicts).push(slug);
     };
     const copyOne = async (root, slug) => {
@@ -89,7 +89,7 @@ export async function copyItemsFromRoots(options) {
             return;
         }
         if ((await fs.lstat(target).catch(() => undefined)) !== undefined)
-            return alreadyThere(source, target, slug);
+            return alreadyThere({ source, target, slug });
         // A run with nothing to copy leaves no folder behind.
         if (!storeMade) {
             await makeStore(home).catch((error) => {
@@ -124,7 +124,7 @@ export async function copyItemsFromRoots(options) {
             await fs.rm(temp, { recursive: true, force: true });
             if (!(await renameLostToExisting(error, target)))
                 throw error;
-            return alreadyThere(source, target, slug);
+            return alreadyThere({ source, target, slug });
         }
         report.copied.push(slug);
         const left = await contents(source);

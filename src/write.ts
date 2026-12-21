@@ -25,10 +25,10 @@ export async function upsertKnowledgeItem(ctx: StoreContext, input: UpsertKiInpu
   checkInput(input, ctx.nameKey);
   const approval = input.approval === undefined ? undefined : cleanApproval(input.approval);
   await makeStore(ctx.home);
-  return locked(ctx, input.slug, () => upsertLocked(ctx, input, approval));
+  return locked(ctx, { slug: input.slug, work: () => upsertLocked(ctx, { input, approval }) });
 }
 
-async function upsertLocked(ctx: StoreContext, input: UpsertKiInput, approval: KiApproval | undefined): Promise<KnowledgeItem> {
+async function upsertLocked(ctx: StoreContext, { input, approval }: { input: UpsertKiInput; approval: KiApproval | undefined }): Promise<KnowledgeItem> {
   const itemDir = path.join(ctx.home, input.slug);
   const existing = await read.readMetadata(ctx.home, input.slug);
   const now = ctx.now().toISOString();
@@ -52,15 +52,15 @@ async function upsertLocked(ctx: StoreContext, input: UpsertKiInput, approval: K
   // Never write what validate rejects: a broken field this update does not replace stops it.
   const problems = validateMetadata(metadata).errors;
   if (problems.length > 0) throw new KiError(refusal({ slug: input.slug, problems, call: 'update' }));
-  await checkArtifactTargets(ctx, input.slug, input.artifacts);
+  await checkArtifactTargets(ctx, { slug: input.slug, artifacts: input.artifacts });
   const metadataText = JSON.stringify(metadata, null, 2);
   const result = { slug: input.slug, metadata, artifacts: input.artifacts };
 
   const isNew = (await fs.lstat(itemDir).catch(() => undefined)) === undefined;
   if (isNew && (await createWhole(ctx, { itemDir, metadataText, artifacts: input.artifacts }))) return result;
   // The item is there, or something outside this package (a copy, a person) made it a moment ago.
-  if (isNew) return upsertLocked(ctx, input, approval);
-  await assertRealFolder(ctx, itemDir, input.slug);
+  if (isNew) return upsertLocked(ctx, { input, approval });
+  await assertRealFolder(ctx, { dir: itemDir, slug: input.slug });
   await replaceInPlace(ctx, { slug: input.slug, itemDir, metadataText, artifacts: input.artifacts });
   return result;
 }
@@ -99,7 +99,7 @@ async function replaceInPlace(ctx: StoreContext, o: { slug: string; itemDir: str
     const entries = new Set(await fs.readdir(dir));
     const merged = o.artifacts.find((artifact) => !entries.has(artifact.name));
     if (merged !== undefined) throw new KiError(sameFileMessage(merged.name, o.slug));
-    await writeFileAtomic(ctx, path.join(o.itemDir, 'metadata.json'), o.metadataText);
+    await writeFileAtomic(ctx, { target: path.join(o.itemDir, 'metadata.json'), text: o.metadataText });
   } catch (error) {
     const notUndone: unknown[] = [];
     for (const step of undo.reverse()) await step().catch((undoError: unknown) => notUndone.push(undoError));
@@ -120,7 +120,7 @@ async function replaceInPlace(ctx: StoreContext, o: { slug: string; itemDir: str
 }
 
 /** Refuses to write into an item whose folder, or whose `artifacts` entry, is a link or a file: it is not ours to follow. */
-export async function assertRealFolder(ctx: StoreContext, dir: string, slug: string): Promise<void> {
+export async function assertRealFolder(ctx: StoreContext, { dir, slug }: { dir: string; slug: string }): Promise<void> {
   for (const target of [dir, path.join(dir, 'artifacts')]) {
     const st = await fs.lstat(target).catch(() => undefined);
     if (st !== undefined && !st.isDirectory()) throw new KiError(`"${slug}" cannot be written: ${path.relative(ctx.home, target)} is not a regular folder.`);
@@ -132,7 +132,7 @@ export async function assertRealFolder(ctx: StoreContext, dir: string, slug: str
  * name that differs only in letter case or accent form), or on something that is not a regular file. The name key
  * is asked first, then the file system itself, which knows the pairs the key does not.
  */
-async function checkArtifactTargets(ctx: StoreContext, slug: string, artifacts: KiArtifact[]): Promise<void> {
+async function checkArtifactTargets(ctx: StoreContext, { slug, artifacts }: { slug: string; artifacts: KiArtifact[] }): Promise<void> {
   const dir = path.join(ctx.home, slug, 'artifacts');
   const st = await fs.lstat(dir).catch(() => undefined);
   if (st === undefined || !st.isDirectory()) return;
@@ -210,7 +210,7 @@ async function stageArtifacts(dir: string, artifacts: KiArtifact[]): Promise<voi
  * Writes a temp file in the store root, then renames it over `target`. A rename replaces a file in one step, so a
  * reader sees the old text or the new one. The temp name is new each time (`wx` refuses one that is there).
  */
-export async function writeFileAtomic(ctx: StoreContext, target: string, text: string): Promise<void> {
+export async function writeFileAtomic(ctx: StoreContext, { target, text }: { target: string; text: string }): Promise<void> {
   const temp = path.join(ctx.home, `${TEMP_PREFIX}${randomUUID()}`);
   try {
     await fs.writeFile(temp, text, { flag: 'wx' });

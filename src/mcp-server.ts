@@ -93,7 +93,7 @@ const text = (value: string, isError = false): CallToolResult => ({ content: [{ 
 /** A one-line result or message. Every stored or caller-given value in it is escaped here, at the way out. */
 const line = (value: string, isError = false): CallToolResult => text(escapeText(value), isError);
 
-async function callTool(service: KiService, name: string, args: Record<string, unknown>): Promise<CallToolResult> {
+async function callTool(service: KiService, { name, args }: { name: string; args: Record<string, unknown> }): Promise<CallToolResult> {
   switch (name) {
     case 'list_knowledge_items': {
       const projectName = typeof args.projectName === 'string' ? args.projectName : undefined;
@@ -153,7 +153,7 @@ server.setRequestHandler(ListToolsRequestSchema, async () => ({ tools: TOOLS }))
 server.setRequestHandler(CallToolRequestSchema, async (request) => {
   try {
     // A new service for each call, so a bad KI_HOME is reported as that call's error.
-    return await callTool(new KiService(), request.params.name, request.params.arguments ?? {});
+    return await callTool(new KiService(), { name: request.params.name, args: request.params.arguments ?? {} });
   } catch (error) {
     if (error instanceof KiError) return line(error.message, true);
     // A file-system error is given in plain words, without its path.

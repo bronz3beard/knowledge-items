@@ -21,8 +21,8 @@ function heldBy(holder) {
             return 'Other writers kept taking it.';
     }
 }
-/** Runs `work` while this process holds the item's lock. The lock is given back whatever happens. */
-export async function locked(ctx, slug, work) {
+/** Runs `work` while this process holds the lock of item `slug`. The lock is given back whatever happens. */
+export async function locked(ctx, { slug, work }) {
     const waitMs = ctx.lock.waitMs ?? LOCK_WAIT_MS;
     const release = await acquireLock({ home: ctx.home, slug, ...ctx.lock }).catch((error) => {
         // A link or a file at the lock's name is not ours: it is not read, followed, moved or deleted.
