@@ -31,11 +31,19 @@ export async function placeIfFree(source: string, target: string): Promise<void>
 
 /**
  * The error to throw when something is at the store's path but it is not a folder: a file, or a link to nothing or
- * to a file. Undefined when the store is a folder (or a link to one), or when nothing is there.
+ * to a file. A link whose folder cannot be reached, for example for lack of permission, is said as that: it may be
+ * a good link. Undefined when the store is a folder (or a link to one), or when nothing is there.
  */
 export async function storeNotAFolder(home: string): Promise<KiError | undefined> {
   if ((await fs.lstat(home).catch(() => undefined)) === undefined) return undefined;
-  if ((await fs.stat(home).catch(() => undefined))?.isDirectory()) return undefined;
+  try {
+    if ((await fs.stat(home)).isDirectory()) return undefined;
+  } catch (error) {
+    // Only these mean that no folder is behind the link.
+    if (!hasCode(error, 'ENOENT', 'ENOTDIR', 'ELOOP')) {
+      return new KiError(`The store folder ${escapeText(home)} cannot be read (${plainFsReason(error)}). Check that path and its permissions, or use another store folder (KI_HOME).`);
+    }
+  }
   return new KiError(`The store folder ${escapeText(home)} is not a folder. Move what is there, or use another store folder (KI_HOME).`);
 }
 

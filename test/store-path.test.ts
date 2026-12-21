@@ -2,13 +2,14 @@
 // in plain words, instead of "not found" or a raw error code.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { BUILT_CLI, childEnv, strayHomeEntries, tempDir } from './helpers.js';
 import { KiService } from '../src/index.js';
 import { plainFsReason } from '../src/text.js';
 
+const notRoot = process.platform !== 'win32' && process.getuid?.() !== 0;
 const notAFolder = (home: string): string => `The store folder ${home} is not a folder. Move what is there, or use another store folder (KI_HOME).`;
 
 /** Every call of the library on `home`, each with what it threw. */
@@ -40,6 +41,24 @@ describe('a store path that is not a folder', () => {
     const home = path.join(tempDir('odd'), 'store');
     symlinkSync(path.join(path.dirname(home), 'nothing'), home);
     assert.deepEqual(await everyCall(home), allSay(notAFolder(home)));
+  });
+
+  it('a link to a folder that cannot be reached: no call calls it "not a folder" or says to move it', { skip: !notRoot }, async () => {
+    const dir = tempDir('odd');
+    mkdirSync(path.join(dir, 'outer', 'inner'), { recursive: true });
+    const home = path.join(dir, 'store');
+    symlinkSync(path.join(dir, 'outer', 'inner'), home);
+    chmodSync(path.join(dir, 'outer'), 0o000);
+    try {
+      const cannotRead = `The store folder ${home} cannot be read (permission denied). Check that path and its permissions, or use another store folder (KI_HOME).`;
+      const itemCannotRead = 'The store folder cannot be read (permission denied).';
+      assert.deepEqual(await everyCall(home), {
+        ...allSay(cannotRead),
+        ...Object.fromEntries(['read', 'approve', 'validate'].map((n) => [n, itemCannotRead])),
+      });
+    } finally {
+      chmodSync(path.join(dir, 'outer'), 0o755);
+    }
   });
 
   it('a file above it: create says the store cannot be made, and why', async () => {
