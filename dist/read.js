@@ -49,11 +49,15 @@ export async function readKnowledgeItem(home, slug) {
     }
     return { slug, metadata: metadata, artifacts };
 }
-/** Names of the real folders in the store root, sorted. Dot names (temp entries) and links are left out. */
+/**
+ * Names of the folders and links in the store root, sorted: what a person sees as items. Dot names (temp entries)
+ * and plain files are left out. A link is never read as an item, but it is named, so a list can count it as passed
+ * over and validate can report it.
+ */
 export async function itemFolders(home) {
     try {
         const entries = await fs.readdir(home, { withFileTypes: true });
-        return entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort();
+        return entries.filter((e) => (e.isDirectory() || e.isSymbolicLink()) && !e.name.startsWith('.')).map((e) => e.name).sort();
     }
     catch (error) {
         const notAFolder = await storeNotAFolder(home);

@@ -282,6 +282,21 @@ describe('an item that is a link', () => {
     assert.equal(readJson(path.join(elsewhere, 'linked', 'metadata.json')).summary, 'outside');
     assert.deepEqual((await service.validateKnowledgeItem('linked')).errors, ['the item is a link, not a folder']);
   });
+
+  it('is counted as passed over by a list, and reported by validate of every item', async () => {
+    const home = tempDir('store');
+    await new KiService({ home }).upsertKnowledgeItem({ slug: 'good', summary: 's', artifacts: [] });
+    symlinkSync(tempDir('elsewhere'), path.join(home, 'linked'));
+    const service = new KiService({ home });
+    assert.deepEqual((await service.listKnowledgeItemsReport()).skipped, ['linked']);
+    assert.deepEqual(
+      (await service.validateAll()).map((r) => [r.slug, r.errors]),
+      [
+        ['good', []],
+        ['linked', ['the item is a link, not a folder']],
+      ]
+    );
+  });
 });
 
 describe('approving', () => {

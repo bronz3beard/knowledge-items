@@ -27,6 +27,9 @@ one.
   it in a second text block. Both point to the `validate` command of the
   command line, which says why. The MCP tool's description says that an empty
   list is normal.
+- A link in the store folder, which is never read as an item, is now counted
+  by the list as passed over and reported by `validate` of every item ("the
+  item is a link, not a folder"), where both left it out without a word.
 - The README is now a user guide: what an item is, why use one, where the
   store is and how to move it, how to work with no items, a first item step by
   step, approving, deleting, and how these items differ from Antigravity's.

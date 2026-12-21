@@ -32,8 +32,9 @@ export class KiService {
         return (await this.listKnowledgeItemsReport(projectName)).items;
     }
     /**
-     * The same list, and the folders it passed over: a name that is not a slug, or a metadata.json that is missing or
-     * cannot be read or parsed. They are counted with or without `projectName`, as their project cannot be known.
+     * The same list, and the folders it passed over: a name that is not a slug, a link, or a metadata.json that is
+     * missing or cannot be read or parsed. They are counted with or without `projectName`, as their project cannot be
+     * known.
      */
     async listKnowledgeItemsReport(projectName) {
         return read.listKnowledgeItemsReport(this.home, projectName);
@@ -61,7 +62,7 @@ export class KiService {
     async validateKnowledgeItem(slug) {
         return validate.validateKnowledgeItem(this.home, slug);
     }
-    /** Checks every folder in the store, sorted by name. A folder whose name is not a slug is reported, not skipped. */
+    /** Checks every folder and link in the store, sorted by name. A name that is not a slug is reported, not skipped. */
     async validateAll() {
         return validate.validateAll(this.home);
     }

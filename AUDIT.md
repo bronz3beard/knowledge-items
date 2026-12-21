@@ -47,8 +47,8 @@ ok: 38 files, identical
 
 [3/4] Run the tests
 ...
-ℹ tests 287
-ℹ pass 287
+ℹ tests 288
+ℹ pass 288
 ℹ fail 0
 
 [4/4] Scan the files for secrets, home paths and extra private words
@@ -146,7 +146,7 @@ network or git.
 
 | Test file                | What it proves                                                                                                                                                                                                                                                                                                                                   |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `store.test.ts`          | `KI_HOME` overrides the default; a relative `KI_HOME` is refused. A new item is written byte for byte like the fixture. An update keeps `decision`, unknown fields, and known fields it was not given. A list without a filter holds the items of every project and of none. `../x`, `Bad_Slug` and five more bad slugs are refused in every call and write nothing. Artifact names cannot leave the folder. Links are not followed. No temp entry is left behind. Four creates of one slug at once leave one whole item. Approval and validation behave as documented. An item folder with no `metadata.json` is reported as that, not as "not found", by read and approve, and a create fills it in. |
+| `store.test.ts`          | `KI_HOME` overrides the default; a relative `KI_HOME` is refused. A new item is written byte for byte like the fixture. An update keeps `decision`, unknown fields, and known fields it was not given. A list without a filter holds the items of every project and of none. `../x`, `Bad_Slug` and five more bad slugs are refused in every call and write nothing. Artifact names cannot leave the folder. Links are not followed; a link in the store is counted by the list as passed over and reported by `validate` of every item. No temp entry is left behind. Four creates of one slug at once leave one whole item. Approval and validation behave as documented. An item folder with no `metadata.json` is reported as that, not as "not found", by read and approve, and a create fills it in. |
 | `copy.test.ts`           | Items are copied from every folder given. Plain files are skipped. An incomplete item is copied byte for byte and counted. A slug already in the store is never overwritten, and is named when it differs. A second run copies nothing. Three runs at once leave one whole copy of each item, each copied by exactly one run. The sources are unchanged. Links and bad folder names are skipped and reported. A run with nothing to copy makes no store folder. |
 | `guards.test.ts`         | A relative store folder is refused. `--help` prints whatever `KI_HOME` holds. A write never stores metadata that `validate` rejects: wrong-typed approval fields are refused, and an update on an item with other broken fields stops and names them. Artifact names with invisible or direction-changing characters are refused. `validate` warns on more than 50 `.md` artifacts and on files over 256 KB. The schema promises no stricter date format than the code checks. |
 | `older-items.test.ts`    | A `createdAt` that is a bare date, free text or a number is kept as it is by an update and by an approval, and `validate` warns. What an update still refuses (`tags` as a string, `references` or `projectName` null, an unusable approval) is named with the way out. An approval never writes metadata that `validate` reports as an error. |

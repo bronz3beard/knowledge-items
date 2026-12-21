@@ -5,7 +5,11 @@ export declare const noMetadataMessage: (slug: string) => string;
 export declare function listKnowledgeItemsReport(home: string, projectName?: string): Promise<KiListReport>;
 /** `KiService.readKnowledgeItem` on the store in `home`. */
 export declare function readKnowledgeItem(home: string, slug: string): Promise<KnowledgeItem | null>;
-/** Names of the real folders in the store root, sorted. Dot names (temp entries) and links are left out. */
+/**
+ * Names of the folders and links in the store root, sorted: what a person sees as items. Dot names (temp entries)
+ * and plain files are left out. A link is never read as an item, but it is named, so a list can count it as passed
+ * over and validate can report it.
+ */
 export declare function itemFolders(home: string): Promise<string[]>;
 /**
  * Why there is no item of `slug` to read: the store is not a folder, or the item's folder has no metadata.json.
