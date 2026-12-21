@@ -10,14 +10,19 @@ function fenceFor(content: string): string {
 /** A value on one line: "-" when it is not set, and JSON when a hand-written file holds something that is not text. */
 const shown = (value: unknown): string => oneLine(value === undefined || value === null ? '-' : typeof value === 'string' ? value : JSON.stringify(value));
 
-/** One line for a person when a list passed over folders that are not items; undefined when it passed over none. */
-export function skippedNote(skipped: readonly string[]): string | undefined {
+/**
+ * One line when a list passed over folders that are not items; undefined when it passed over none. The package is
+ * not on PATH and the MCP server has no validate tool, so the line names the command line, and for `mcp` it says
+ * that a person runs it.
+ */
+export function skippedNote(skipped: readonly string[], reader: 'cli' | 'mcp'): string | undefined {
   if (skipped.length === 0) return undefined;
   const what =
     skipped.length === 1
       ? '1 folder in the store is not a complete item, so it is not listed.'
       : `${skipped.length} folders in the store are not complete items, so they are not listed.`;
-  return `${what} Run "knowledge-items validate" to see why.`;
+  const command = 'the validate command of the knowledge-items command line';
+  return reader === 'cli' ? `${what} Run ${command} to see why.` : `${what} A person can see why by running ${command}.`;
 }
 
 /** An item as text for a person or a model: the header lines, the references, then each artifact in a code fence. */

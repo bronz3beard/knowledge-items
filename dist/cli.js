@@ -105,7 +105,7 @@ async function main(argv) {
                 printJson(items);
             else if (items.length > 0)
                 print(items.map((i) => [i.slug, i.projectName ?? '-', i.summary ?? '-'].map(escapeText).join('\t')).join('\n'));
-            const skippedLine = skippedNote(skipped);
+            const skippedLine = skippedNote(skipped, 'cli');
             if (skippedLine !== undefined)
                 note(skippedLine);
             if (items.length === 0 && (await storeIsMissing(service.home)))

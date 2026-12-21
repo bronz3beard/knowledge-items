@@ -94,7 +94,7 @@ async function callTool(service, name, args) {
             const { items, skipped } = await service.listKnowledgeItemsReport(projectName);
             const result = text(safeJson(items));
             // A second text, so that the first stays plain JSON for a caller that parses it.
-            const skippedLine = skippedNote(skipped);
+            const skippedLine = skippedNote(skipped, 'mcp');
             if (skippedLine !== undefined)
                 result.content.push({ type: 'text', text: skippedLine });
             return result;

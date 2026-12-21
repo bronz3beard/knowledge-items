@@ -16,7 +16,8 @@ one.
 - New: `KiService.listKnowledgeItemsReport` returns the items and the slugs of
   the folders that are not complete items (type `KiListReport`). `list` on the
   command line says on stderr how many folders it left out; the MCP tool says
-  it in a second text block. The MCP tool's description says that an empty
+  it in a second text block. Both point to the `validate` command of the
+  command line, which says why. The MCP tool's description says that an empty
   list is normal.
 - The README is now a user guide: what an item is, why use one, where the
   store is and how to move it, how to work with no items, a first item step by

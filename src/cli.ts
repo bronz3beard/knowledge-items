@@ -107,7 +107,7 @@ async function main(argv: string[]): Promise<number> {
       const { items, skipped } = await service.listKnowledgeItemsReport(values.project);
       if (values.json) printJson(items);
       else if (items.length > 0) print(items.map((i) => [i.slug, i.projectName ?? '-', i.summary ?? '-'].map(escapeText).join('\t')).join('\n'));
-      const skippedLine = skippedNote(skipped);
+      const skippedLine = skippedNote(skipped, 'cli');
       if (skippedLine !== undefined) note(skippedLine);
       if (items.length === 0 && (await storeIsMissing(service.home))) note(noStoreNote(service.home));
       return 0;

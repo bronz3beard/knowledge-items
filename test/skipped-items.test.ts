@@ -22,7 +22,10 @@ async function storeWithBrokenFolders(): Promise<string> {
   return home;
 }
 
-const skippedLine = '3 folders in the store are not complete items, so they are not listed. Run "knowledge-items validate" to see why.';
+const notListed = '3 folders in the store are not complete items, so they are not listed.';
+const skippedLine = `${notListed} Run the validate command of the knowledge-items command line to see why.`;
+/** The MCP text: the package is not on PATH and MCP has no validate tool, so it says a person runs it. */
+const skippedText = `${notListed} A person can see why by running the validate command of the knowledge-items command line.`;
 
 describe('a list with folders that are not items', () => {
   it('the library names the folders it passed over', async () => {
@@ -36,7 +39,7 @@ describe('a list with folders that are not items', () => {
     assert.deepEqual([result.status, result.stdout, result.stderr], [0, 'good\texample-project\tGood\n', `${skippedLine}\n`]);
   });
 
-  it('the MCP tool gives the list, then the same line as a second text', async () => {
+  it('the MCP tool gives the list, then the count as a second text that says a person runs validate', async () => {
     const home = await storeWithBrokenFolders();
     const client = new Client({ name: 'test-client', version: '0.0.0' });
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER], env: childEnv(home), cwd: tempDir('project') }));
@@ -44,7 +47,7 @@ describe('a list with folders that are not items', () => {
       const listed = (await client.callTool({ name: 'list_knowledge_items', arguments: {} })) as { content: Array<{ text: string }>; isError: boolean };
       assert.equal(listed.isError, false);
       assert.deepEqual(JSON.parse(listed.content[0]?.text ?? ''), [{ slug: 'good', summary: 'Good', projectName: 'example-project' }]);
-      assert.equal(listed.content[1]?.text, skippedLine);
+      assert.equal(listed.content[1]?.text, skippedText);
     } finally {
       await client.close();
     }
@@ -54,7 +57,7 @@ describe('a list with folders that are not items', () => {
     const home = tempDir('store');
     mkdirSync(path.join(home, 'half'));
     const one = spawnSync(process.execPath, [BUILT_CLI, 'list'], { env: childEnv(home), encoding: 'utf8' });
-    assert.equal(one.stderr, '1 folder in the store is not a complete item, so it is not listed. Run "knowledge-items validate" to see why.\n');
+    assert.equal(one.stderr, '1 folder in the store is not a complete item, so it is not listed. Run the validate command of the knowledge-items command line to see why.\n');
     const none = spawnSync(process.execPath, [BUILT_CLI, 'list'], { env: childEnv(tempDir('store')), encoding: 'utf8' });
     assert.equal(none.stderr, '');
   });
