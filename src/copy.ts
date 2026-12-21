@@ -5,7 +5,7 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { escapeText, plainFsReason } from './text.js';
 import { isValidSlug, resolveKiHome } from './paths.js';
-import { renameLostToExisting } from './files.js';
+import { makeStore, renameLostToExisting, storeCannotBeMade } from './files.js';
 import { KiService } from './store.js';
 import { TEMP_PREFIX } from './types.js';
 
@@ -89,14 +89,19 @@ async function realPathToBe(target: string): Promise<string> {
  * removes its temp folder and counts the item as already there.
  *
  * One bad entry never stops the run: a root or an item that cannot be read is added to `skipped` with the reason,
- * and the rest is still copied.
+ * and the rest is still copied. A store folder that cannot be made does stop it, with a `KiError` that says why.
  */
 export async function copyItemsFromRoots(options: CopyOptions): Promise<CopyReport> {
   const home = options.home ?? resolveKiHome();
   const service = new KiService({ home });
   const report: CopyReport = { copied: [], incomplete: [], present: [], conflicts: [], skipped: [], missingRoots: [] };
-  const realHome = await realPathToBe(home);
+  const realHome = await realPathToBe(home).catch((error: unknown) => {
+    throw storeCannotBeMade(home, error);
+  });
   const holdsStore = (realPath: string): boolean => realHome === realPath || realHome.startsWith(realPath + path.sep);
+  // The first item to copy makes the store. A store that cannot be made stops the run: no item could be copied.
+  let storeMade = false;
+  let stop: unknown;
 
   const alreadyThere = async (source: string, target: string, slug: string): Promise<void> => {
     ((await sameFiles(source, target)) ? report.present : report.conflicts).push(slug);
@@ -111,8 +116,14 @@ export async function copyItemsFromRoots(options: CopyOptions): Promise<CopyRepo
     }
     if ((await fs.lstat(target).catch(() => undefined)) !== undefined) return alreadyThere(source, target, slug);
 
-    // The first item to copy makes the store. A run with nothing to copy leaves no folder behind.
-    await fs.mkdir(home, { recursive: true });
+    // A run with nothing to copy leaves no folder behind.
+    if (!storeMade) {
+      await makeStore(home).catch((error: unknown) => {
+        stop = error;
+        throw error;
+      });
+      storeMade = true;
+    }
     const temp = path.join(home, `${TEMP_PREFIX}${randomUUID()}`);
     try {
       await fs.cp(source, temp, {
@@ -178,6 +189,7 @@ export async function copyItemsFromRoots(options: CopyOptions): Promise<CopyRepo
       try {
         await copyOne(root, entry.name);
       } catch (error) {
+        if (stop !== undefined) throw stop;
         report.skipped.push({ root, name: entry.name, reason: `could not be copied (${reasonOf(error)})` });
       }
     }

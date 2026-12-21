@@ -36,7 +36,7 @@ export interface CopyReport {
  * removes its temp folder and counts the item as already there.
  *
  * One bad entry never stops the run: a root or an item that cannot be read is added to `skipped` with the reason,
- * and the rest is still copied.
+ * and the rest is still copied. A store folder that cannot be made does stop it, with a `KiError` that says why.
  */
 export declare function copyItemsFromRoots(options: CopyOptions): Promise<CopyReport>;
 /** The counts as one line, for a log. */

@@ -9,6 +9,9 @@ one.
   folder does not exist yet and that the first create makes it. They still
   exit with code 0, and stdout (also with `--json`) is unchanged.
 - A copy with nothing to copy no longer makes an empty store folder.
+- A copy whose store folder cannot be made stops with one `KiError` that says
+  why, where it reported every item as skipped ("could not be copied (error
+  EEXIST)") or threw a raw `ENOTDIR` error.
 - When the store's path holds a file or a link to nothing, every call says
   that the store folder is not a folder, where `read`, `approve` and
   `validate` of one item said "not found" (`readKnowledgeItem` returned

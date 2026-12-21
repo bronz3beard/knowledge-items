@@ -47,8 +47,8 @@ ok: 38 files, identical
 
 [3/4] Run the tests
 ...
-ℹ tests 285
-ℹ pass 285
+ℹ tests 287
+ℹ pass 287
 ℹ fail 0
 
 [4/4] Scan the files for secrets, home paths and extra private words
@@ -162,7 +162,7 @@ network or git.
 | `approval-reset.test.ts` | An update of an approved item with the same summary and the same artifact text, also with other tags, references or project, keeps the approval. A new summary, a new text for one artifact, or one more artifact makes it a draft. An approval given with the update is stored as given. A rejected item and an item never approved keep their state. |
 | `failed-update.test.ts`  | An update of three artifacts that fails on the way leaves the item exactly as it was, file times included: when a later artifact is locked, when `metadata.json` is locked (both with `chflags uchg`, macOS only), and when the item folder is read-only while `artifacts` is writable. When the undo fails too (a file locked right after it was replaced, an `artifacts` folder that turns read-only in the middle), the error names the item and a `.kept.x.<id>` folder, the old text is in it, no lock or temp entry is left, and `validate` reports the item until the folder is deleted. A target that turns into a folder in the middle gives a plain message and the item is put back. |
 | `format.test.ts`         | In the text form, a summary, project, approver or reference with a line break stays on one line, so it cannot fake an `Approval:` line. An artifact is fenced with more backticks than it holds. Hidden characters in an artifact's text are escaped in `read` (see `text-output.test.ts`). |
-| `copy-robust.test.ts`    | A FIFO inside an item, an unreadable item, a root that is a plain file, an entry that holds the store and a root inside the store are each reported in `skipped`, and everything else is still copied. An empty item folder is copied by exactly one of three runs at once. |
+| `copy-robust.test.ts`    | A FIFO inside an item, an unreadable item, a root that is a plain file, an entry that holds the store and a root inside the store are each reported in `skipped`, and everything else is still copied. An empty item folder is copied by exactly one of three runs at once. A store folder that cannot be made (a file at its path, a file above it) stops the run with one plain `KiError`. |
 | `mcp-limits.test.ts`     | A summary over 2,000 characters and an artifact over 256 KB get a plain tool error and write nothing. The tool descriptions and the README state the limits. A request line over 10 MB ends the server with one plain stderr line and a non-zero exit code; a normal end of input exits with 0. An artifact not named `.md` is stored, as the description says. |
 | `mcp-text.test.ts`       | With a project name (from a `package.json`), a stored summary, approver and reference that hold a line break, a tab, a bidi override and a zero-width space: the success lines of create and approve stay one line; `read` has one `Approval:` line; `list` is JSON with the same values and no raw format character, line separator or paragraph separator (the wider set is checked in `text-output.test.ts`); nine error paths (bad slug, bad name, big artifact, duplicate name, bad status, missing item, unknown tool) each stay one line. |
 | `scan.test.ts`           | The scripts hold no word list and no hash. Extra private words come from the environment variable or the words file, are counted in the output and never printed. Home paths of five shapes are found. The words file is in `.gitignore`. |

@@ -38,14 +38,18 @@ export async function storeNotAFolder(home) {
         return undefined;
     return new KiError(`The store folder ${escapeText(home)} is not a folder. Move what is there, or use another store folder (KI_HOME).`);
 }
+/** The error for a store folder that cannot be made. ENOTDIR on the store's path means a folder above it is not one. */
+export function storeCannotBeMade(home, error) {
+    const reason = hasCode(error, 'ENOTDIR') ? 'a part of its path is not a folder' : plainFsReason(error);
+    return new KiError(`The store folder ${escapeText(home)} cannot be made (${reason}). Use another store folder (KI_HOME), or fix that path.`);
+}
 /** Makes the store folder when it is not there. Throws a `KiError` that says why when it cannot be made. */
 export async function makeStore(home) {
     const notAFolder = await storeNotAFolder(home);
     if (notAFolder !== undefined)
         throw notAFolder;
     await fs.mkdir(home, { recursive: true }).catch((error) => {
-        const reason = hasCode(error, 'ENOTDIR') ? 'a part of its path is not a folder' : plainFsReason(error);
-        throw new KiError(`The store folder ${escapeText(home)} cannot be made (${reason}). Use another store folder (KI_HOME), or fix that path.`);
+        throw storeCannotBeMade(home, error);
     });
 }
 /** lstat of an entry; undefined only when it is not there. No permission is an error, never "missing". */

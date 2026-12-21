@@ -94,3 +94,31 @@ describe('the copy carries on past a bad entry', () => {
     await assert.rejects(copyItemsFromRoots({ roots: [], home: 'relative/store' }), /The store folder must be an absolute path/);
   });
 });
+
+describe('a store the copy cannot make stops the run', () => {
+  const twoItems = (): string => {
+    const root = path.join(tempDir('old'), 'knowledge');
+    writeItem(root, 'alpha');
+    writeItem(root, 'beta');
+    return root;
+  };
+
+  it('a file at the store path: one plain error, not one skipped entry per item', async () => {
+    const home = path.join(tempDir('odd'), 'store');
+    writeFileSync(home, 'not a folder');
+    await assert.rejects(copyItemsFromRoots({ roots: [twoItems()], home }), {
+      name: 'KiError',
+      message: `The store folder ${home} is not a folder. Move what is there, or use another store folder (KI_HOME).`,
+    });
+  });
+
+  it('a file above the store path: a plain error, not a raw ENOTDIR', async () => {
+    const parent = path.join(tempDir('odd'), 'file');
+    writeFileSync(parent, 'not a folder');
+    const home = path.join(parent, 'store');
+    await assert.rejects(copyItemsFromRoots({ roots: [twoItems()], home }), {
+      name: 'KiError',
+      message: `The store folder ${home} cannot be made (a part of its path is not a folder). Use another store folder (KI_HOME), or fix that path.`,
+    });
+  });
+});
