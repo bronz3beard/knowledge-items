@@ -158,6 +158,17 @@ describe('copying items from old roots', () => {
     assert.equal(report.copied.length, 5);
   });
 
+  it('creates no store folder when there is no item to copy', async () => {
+    const home = path.join(tempDir('new'), 'store');
+    const missing = path.join(FAKE_HOME, 'never-made', 'knowledge');
+    assert.deepEqual((await copyItemsFromRoots({ roots: [missing], home })).missingRoots, [missing]);
+    const noItems = path.join(tempDir('old'), 'knowledge');
+    mkdirSync(path.join(noItems, 'Not_A_Slug'), { recursive: true });
+    writeFileSync(path.join(noItems, 'knowledge.lock'), 'lock');
+    assert.deepEqual((await copyItemsFromRoots({ roots: [noItems], home })).copied, []);
+    assert.equal(existsSync(home), false);
+  });
+
   it('does not follow links and does not copy a folder whose name is not a slug', async () => {
     const root = path.join(tempDir('old'), 'knowledge');
     const outside = tempDir('outside');

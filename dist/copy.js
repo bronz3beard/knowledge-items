@@ -42,6 +42,21 @@ const codeOf = (error) => error?.code;
 /** Why an entry was left out, in plain words. */
 const reasonOf = (error) => (codeOf(error) !== undefined ? plainFsReason(error) : error instanceof Error ? error.message : String(error));
 /**
+ * The real path of `target`, also when it does not exist yet: the nearest folder above it that exists, with links
+ * resolved, and the rest as it is. The store may not exist yet, and it is made only when there is an item to copy.
+ */
+async function realPathToBe(target) {
+    try {
+        return await fs.realpath(target);
+    }
+    catch (error) {
+        const parent = path.dirname(target);
+        if (codeOf(error) !== 'ENOENT' || parent === target)
+            throw error;
+        return path.join(await realPathToBe(parent), path.basename(target));
+    }
+}
+/**
  * Copies every item folder under `roots` that the store does not have yet. Each item is copied into a temp folder
  * in the store and renamed into place, so two runs at once leave one complete item: the run that loses the rename
  * removes its temp folder and counts the item as already there.
@@ -53,8 +68,7 @@ export async function copyItemsFromRoots(options) {
     const home = options.home ?? resolveKiHome();
     const service = new KiService({ home });
     const report = { copied: [], incomplete: [], present: [], conflicts: [], skipped: [], missingRoots: [] };
-    await fs.mkdir(home, { recursive: true });
-    const realHome = await fs.realpath(home);
+    const realHome = await realPathToBe(home);
     const holdsStore = (realPath) => realHome === realPath || realHome.startsWith(realPath + path.sep);
     const alreadyThere = async (source, target, slug) => {
         ((await sameFiles(source, target)) ? report.present : report.conflicts).push(slug);
@@ -68,6 +82,8 @@ export async function copyItemsFromRoots(options) {
         }
         if ((await fs.lstat(target).catch(() => undefined)) !== undefined)
             return alreadyThere(source, target, slug);
+        // The first item to copy makes the store. A run with nothing to copy leaves no folder behind.
+        await fs.mkdir(home, { recursive: true });
         const temp = path.join(home, `${TEMP_PREFIX}${randomUUID()}`);
         try {
             await fs.cp(source, temp, {

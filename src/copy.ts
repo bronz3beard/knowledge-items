@@ -9,7 +9,7 @@ import { KiService, TEMP_PREFIX, isValidSlug, renameLostToExisting, resolveKiHom
 export interface CopyOptions {
   /** Folders that hold item folders, in the order to read them. One that does not exist is passed over. */
   roots: string[];
-  /** The store to copy into. Default: `resolveKiHome()`. */
+  /** The store to copy into. Default: `resolveKiHome()`. It is made only when there is an item to copy. */
   home?: string;
 }
 
@@ -65,6 +65,20 @@ const codeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoExc
 const reasonOf = (error: unknown): string => (codeOf(error) !== undefined ? plainFsReason(error) : error instanceof Error ? error.message : String(error));
 
 /**
+ * The real path of `target`, also when it does not exist yet: the nearest folder above it that exists, with links
+ * resolved, and the rest as it is. The store may not exist yet, and it is made only when there is an item to copy.
+ */
+async function realPathToBe(target: string): Promise<string> {
+  try {
+    return await fs.realpath(target);
+  } catch (error) {
+    const parent = path.dirname(target);
+    if (codeOf(error) !== 'ENOENT' || parent === target) throw error;
+    return path.join(await realPathToBe(parent), path.basename(target));
+  }
+}
+
+/**
  * Copies every item folder under `roots` that the store does not have yet. Each item is copied into a temp folder
  * in the store and renamed into place, so two runs at once leave one complete item: the run that loses the rename
  * removes its temp folder and counts the item as already there.
@@ -76,8 +90,7 @@ export async function copyItemsFromRoots(options: CopyOptions): Promise<CopyRepo
   const home = options.home ?? resolveKiHome();
   const service = new KiService({ home });
   const report: CopyReport = { copied: [], incomplete: [], present: [], conflicts: [], skipped: [], missingRoots: [] };
-  await fs.mkdir(home, { recursive: true });
-  const realHome = await fs.realpath(home);
+  const realHome = await realPathToBe(home);
   const holdsStore = (realPath: string): boolean => realHome === realPath || realHome.startsWith(realPath + path.sep);
 
   const alreadyThere = async (source: string, target: string, slug: string): Promise<void> => {
@@ -93,6 +106,8 @@ export async function copyItemsFromRoots(options: CopyOptions): Promise<CopyRepo
     }
     if ((await fs.lstat(target).catch(() => undefined)) !== undefined) return alreadyThere(source, target, slug);
 
+    // The first item to copy makes the store. A run with nothing to copy leaves no folder behind.
+    await fs.mkdir(home, { recursive: true });
     const temp = path.join(home, `${TEMP_PREFIX}${randomUUID()}`);
     try {
       await fs.cp(source, temp, {
