@@ -408,8 +408,11 @@ the folder you run the command in and going up, else the name of that
 folder. A `--project` you type is written as given, also over a project the
 item has. The MCP server works the name out the same way, from the folder
 the client names, else the folder it runs in, and takes no project name
-from the caller. A server started in a home folder by a client that names
-no folder calls the project after that home folder. Exit code 0 means done, 1 means the call failed, 2 means the
+from the caller. The home folder is not a project, as its name is often
+your user name: a command run there, or a server started there by a client
+that names no folder, gives a new item no project tag. A `package.json` in
+the home folder is not looked at either. A project folder in the home
+folder keeps its own name. Exit code 0 means done, 1 means the call failed, 2 means the
 command line was wrong.
 
 ## The library

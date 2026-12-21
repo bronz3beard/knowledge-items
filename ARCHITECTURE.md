@@ -118,9 +118,11 @@ can be filtered by it, and a list without a filter shows every item. What
 holds for one project only belongs in that project's `AGENTS.md`, not in an
 item. The tag is the `name` in the
 nearest `package.json` that has one, going up from a folder, else the name
-of that folder. The folder is the first one the MCP client names (its
-"roots"), else the folder the server runs in; for the command line it is
-the folder the command runs in, unless a person types `--project`. The MCP
+of that folder. The root of the disk and the home folder are not looked at
+and get no tag: the home folder's name is often the user's name. The
+folder is the first one the MCP client names (its "roots"), else the
+folder the server runs in; for the command line it is the folder the
+command runs in, unless a person types `--project`. The MCP
 tool takes no project name, and one that a caller sends anyway is not used.
 A caller of the library passes `projectName` itself (`deriveProjectName` is
 exported for it). The name is written only when the item has none yet: a

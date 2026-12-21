@@ -9,7 +9,7 @@ import { describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
 import { ListRootsRequestSchema } from '@modelcontextprotocol/sdk/types.js';
-import { BUILT_CLI, BUILT_MCP_SERVER, childEnv, tempDir } from './helpers.js';
+import { BUILT_CLI, BUILT_MCP_SERVER, FAKE_HOME, childEnv, tempDir } from './helpers.js';
 import { deriveProjectName } from '../src/project.js';
 
 /** A folder `work/app/src/deep` with a named package.json in `app`, and a folder `work/plain/inner` with none. */
@@ -38,6 +38,12 @@ describe('the project name of a folder', () => {
     assert.equal(await deriveProjectName(plainInner), 'inner');
     assert.equal(await deriveProjectName(path.parse(plainInner).root), undefined);
   });
+
+  it('none for the home folder, whose name is often the user name; a folder directly in it keeps its own name', async () => {
+    assert.equal(await deriveProjectName(FAKE_HOME), undefined);
+    const project = tempDir('project');
+    assert.equal(await deriveProjectName(project), path.basename(project));
+  });
 });
 
 describe('the command line', () => {
@@ -52,6 +58,18 @@ describe('the command line', () => {
     assert.deepEqual(run(home, plainInner, ['create', 'b', '--summary', 's']), { code: 0, err: '' });
     assert.deepEqual(run(home, deep, ['create', 'c', '--summary', 's', '--project', 'typed']), { code: 0, err: '' });
     assert.deepEqual([projectOf(home, 'a'), projectOf(home, 'b'), projectOf(home, 'c')], ['@scope/app-name', 'inner', 'typed']);
+  });
+
+  it('in the home folder: no project, also when the home folder has a package.json (npm init names it after the user)', () => {
+    const store = path.join(tempDir('cli'), 'store');
+    const userHome = tempDir('home');
+    writeFileSync(path.join(userHome, 'package.json'), JSON.stringify({ name: 'user-name' }));
+    const project = path.join(userHome, 'project');
+    mkdirSync(project);
+    const env = { ...childEnv(store), HOME: userHome, USERPROFILE: userHome };
+    const create = (cwd: string, slug: string): number | null => spawnSync(process.execPath, [BUILT_CLI, 'create', slug, '--summary', 's'], { env, cwd, encoding: 'utf8' }).status;
+    assert.deepEqual([create(userHome, 'a'), create(project, 'b')], [0, 0]);
+    assert.deepEqual([projectOf(store, 'a'), projectOf(store, 'b')], [undefined, 'project']);
   });
 });
 
@@ -96,6 +114,17 @@ describe('the MCP server', () => {
     try {
       assert.equal(await create(client, 'a'), 'Successfully created/updated knowledge item: a (Project: inner)');
       assert.equal(projectOf(home, 'a'), 'inner');
+    } finally {
+      await client.close();
+    }
+  });
+
+  it('started in the home folder with no folder from the client: no project, so the home folder name is not stored', async () => {
+    const home = path.join(tempDir('mcp'), 'store');
+    const client = await connect(home, FAKE_HOME);
+    try {
+      assert.equal(await create(client, 'a'), 'Successfully created/updated knowledge item: a (Project: global)');
+      assert.equal(projectOf(home, 'a'), undefined);
     } finally {
       await client.close();
     }

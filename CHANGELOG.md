@@ -19,6 +19,11 @@ one.
   "KI_HOME must be an absolute path.", without its value. The command line
   still shows the path and the value. New: the optional `withoutPath` text of
   a `KiError`.
+- A command run in the home folder, or an MCP server started there by a
+  client that names no folder, gives a new item no project tag, where it used
+  the home folder's name, often the user's name. A `package.json` in the home
+  folder is not looked at. `deriveProjectName` returns `undefined` for the
+  home folder, as for the root of the disk.
 - A copy with nothing to copy no longer makes an empty store folder.
 - A copy whose store folder cannot be made stops with one `KiError` that says
   why, where it reported every item as skipped ("could not be copied (error
