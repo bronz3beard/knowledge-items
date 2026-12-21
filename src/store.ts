@@ -6,11 +6,12 @@
 // Every write goes to a temp name in the store root (it starts with a dot, so no reader takes it for an item) and is
 // renamed into place, so a reader never sees half a file or half a new item.
 import { randomUUID } from 'node:crypto';
-import { constants as fsConstants, type Stats } from 'node:fs';
+import type { Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { CLEAR_PREFIX, LOCK_PREFIX, LOCK_WAIT_MS, LockBlocked, LockBusy, acquireLock, lockIsHeld, type LockHolder, type LockOptions } from './lock.js';
 import { escapeText, plainFsReason, quoted } from './text.js';
+import { hasCode, lstatIfThere, placeIfFree, renameLostToExisting } from './files.js';
 import { checkInput, cleanApproval, isRecord, parseJson, refusal, validateMetadata } from './metadata.js';
 import { assertAbsoluteHome, assertSlug, isValidSlug, nameKey, resolveKiHome } from './paths.js';
 import {
@@ -49,14 +50,6 @@ function heldBy(holder: LockHolder): string {
   }
 }
 
-const hasCode = (error: unknown, ...codes: string[]): boolean => codes.includes((error as NodeJS.ErrnoException | null)?.code ?? '');
-
-/** True when renaming a folder to `target` failed because `target` is already there. */
-export async function renameLostToExisting(error: unknown, target: string): Promise<boolean> {
-  if (!hasCode(error, 'ENOTEMPTY', 'EEXIST', 'EPERM')) return false;
-  return (await fs.lstat(target).catch(() => undefined)) !== undefined;
-}
-
 const notRegularMessage = (name: string, slug: string): string =>
   `The artifact ${quoted(name)} cannot be written: artifacts/${escapeText(name)} in "${slug}" is not a regular file.`;
 
@@ -65,30 +58,6 @@ const noMetadataMessage = (slug: string): string =>
 
 const sameFileMessage = (name: string, slug: string): string =>
   `The artifact name ${quoted(name)} is the same file as an existing file of "${slug}" on this file system. Use that file's exact name to replace it, or another name.`;
-
-/**
- * Makes `target` from `source` only when nothing is there: a hard link, which the disk refuses with EEXIST when the
- * name, or a name it treats as the same, is taken. Where a link cannot be made (a disk without links, a locked
- * source), an exclusive copy does the same.
- */
-async function placeIfFree(source: string, target: string): Promise<void> {
-  try {
-    await fs.link(source, target);
-  } catch (error) {
-    if (!hasCode(error, 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK')) throw error;
-    await fs.copyFile(source, target, fsConstants.COPYFILE_EXCL);
-  }
-}
-
-/** lstat of an entry; undefined only when it is not there. No permission is an error, never "missing". */
-async function lstatIfThere(target: string, unreadable: string): Promise<Stats | undefined> {
-  try {
-    return await fs.lstat(target);
-  } catch (error) {
-    if (hasCode(error, 'ENOENT', 'ENOTDIR')) return undefined;
-    throw new KiError(`${unreadable} cannot be read (${plainFsReason(error)}).`);
-  }
-}
 
 export class KiService {
   readonly home: string;

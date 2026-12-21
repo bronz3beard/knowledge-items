@@ -1,6 +1,4 @@
 import { type ApprovalStatus, type KiListEntry, type KiListReport, type KiServiceOptions, type KiValidation, type KnowledgeItem, type UpsertKiInput } from './types.js';
-/** True when renaming a folder to `target` failed because `target` is already there. */
-export declare function renameLostToExisting(error: unknown, target: string): Promise<boolean>;
 export declare class KiService {
     readonly home: string;
     private readonly now;

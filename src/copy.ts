@@ -5,7 +5,8 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { escapeText, plainFsReason } from './text.js';
 import { isValidSlug, resolveKiHome } from './paths.js';
-import { KiService, renameLostToExisting } from './store.js';
+import { renameLostToExisting } from './files.js';
+import { KiService } from './store.js';
 import { TEMP_PREFIX } from './types.js';
 
 export interface CopyOptions {
