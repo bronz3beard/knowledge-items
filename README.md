@@ -44,9 +44,10 @@ fine.
   yet, and exits with 0.
 - **Nothing happens on its own.** There is no background process. No item is
   saved unless an agent or a person asks to create one.
-- **Nothing needs an item.** List, read and validate work with no folder and
-  with an empty one. The MCP tool tells the agent that an empty list is
-  normal.
+- **Nothing needs an item.** `list` and `validate` work with no folder and
+  with an empty one: they show no items and exit with 0, and with no folder
+  they say so on stderr. `read` and `approve` say that the item is not found.
+  The MCP tool tells the agent that an empty list is normal.
 
 To not use items at all:
 
