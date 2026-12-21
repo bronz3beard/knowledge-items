@@ -100,7 +100,7 @@ async function callTool(service, { name, args }) {
             if (skippedLine !== undefined)
                 result.content.push({ type: 'text', text: skippedLine });
             if (items.length === 0 && (await storeIsMissing(service.home)))
-                result.content.push({ type: 'text', text: noStoreNote(service.home) });
+                result.content.push({ type: 'text', text: noStoreNote() });
             return result;
         }
         case 'read_knowledge_item': {
@@ -153,8 +153,9 @@ server.setRequestHandler(CallToolRequestSchema, async (request) => {
         return await callTool(new KiService(), { name: request.params.name, args: request.params.arguments ?? {} });
     }
     catch (error) {
+        // The model is never shown the store's path: it holds the user's home folder name.
         if (error instanceof KiError)
-            return line(error.message, true);
+            return line(error.withoutPath ?? error.message, true);
         // A file-system error is given in plain words, without its path.
         const isFsError = typeof error?.code === 'string';
         const reason = isFsError ? `a file could not be read or written (${plainFsReason(error)})` : error instanceof Error ? error.message : String(error);

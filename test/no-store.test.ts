@@ -80,7 +80,8 @@ describe('the MCP server with no store folder', () => {
       assert.deepEqual(listed, {
         content: [
           { type: 'text', text: '[]' },
-          { type: 'text', text: noStoreText(home) },
+          // The MCP text names KI_HOME, not the path (mcp-no-path.test.ts).
+          { type: 'text', text: noStoreText('(KI_HOME)') },
         ],
         isError: false,
       });

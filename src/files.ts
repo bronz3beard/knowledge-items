@@ -29,6 +29,10 @@ export async function placeIfFree(source: string, target: string): Promise<void>
   }
 }
 
+/** An error about the store folder: with its path for the command line, and without it for the MCP server. */
+const storeError = (home: string, rest: string): KiError =>
+  new KiError(`The store folder ${escapeText(home)} ${rest}`, { withoutPath: `The store folder (KI_HOME) ${rest}` });
+
 /**
  * The error to throw when something is at the store's path but it is not a folder: a file, or a link to nothing or
  * to a file. A link whose folder cannot be reached, for example for lack of permission, is said as that: it may be
@@ -46,10 +50,10 @@ export async function storeNotAFolder(home: string): Promise<KiError | undefined
   } catch (error) {
     // Only these mean that no folder is behind the link.
     if (!hasCode(error, 'ENOENT', 'ENOTDIR', 'ELOOP')) {
-      return new KiError(`The store folder ${escapeText(home)} cannot be read (${plainFsReason(error)}). Check that path and its permissions, or use another store folder (KI_HOME).`);
+      return storeError(home, `cannot be read (${plainFsReason(error)}). Check that path and its permissions, or use another store folder (KI_HOME).`);
     }
   }
-  return new KiError(`The store folder ${escapeText(home)} is not a folder. Move what is there, or use another store folder (KI_HOME).`);
+  return storeError(home, 'is not a folder. Move what is there, or use another store folder (KI_HOME).');
 }
 
 /** True when nothing at all is at the store's path. Most users never make a store, so that is a normal state. */
@@ -57,12 +61,12 @@ export const storeIsMissing = (home: string): Promise<boolean> => fs.lstat(home)
 
 /** The error for a store path with a file above it, where a folder should be: ENOTDIR on that path. */
 const partOfPathIsAFile = (home: string): KiError =>
-  new KiError(`The store folder ${escapeText(home)} cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).`);
+  storeError(home, 'cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).');
 
 /** The error for a store folder that cannot be made. ENOTDIR on the store's path means a folder above it is not one. */
 export function storeCannotBeMade(home: string, error: unknown): KiError {
   if (hasCode(error, 'ENOTDIR')) return partOfPathIsAFile(home);
-  return new KiError(`The store folder ${escapeText(home)} cannot be made (${plainFsReason(error)}). Use another store folder (KI_HOME), or fix that path.`);
+  return storeError(home, `cannot be made (${plainFsReason(error)}). Use another store folder (KI_HOME), or fix that path.`);
 }
 
 /** Makes the store folder when it is not there. Throws a `KiError` that says why when it cannot be made. */

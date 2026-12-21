@@ -31,7 +31,7 @@ flowchart LR
 | Library    | `src/store.ts` and the files below it | List, read, create or update, approve, validate. Checks every slug. See "Inside the library". |
 | Copy       | `src/copy.ts`        | Copies items from folders the caller names into the store. One bad entry is reported and skipped, never fatal. Makes the store folder only when it has an item to copy; a store folder that cannot be made stops the run with an error that says why. |
 | CLI        | `src/cli.ts`         | The library's calls as commands, with `--json`.                     |
-| MCP server | `src/mcp-server.ts`  | The library's calls as four MCP tools, over stdio.                  |
+| MCP server | `src/mcp-server.ts`  | The library's calls as four MCP tools, over stdio. Its messages about the store folder never hold its path, which holds the user's home folder name: they say "the store folder (KI_HOME)" (`KiError.withoutPath`). The command line shows the path. |
 
 ## Inside the library
 

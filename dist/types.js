@@ -26,4 +26,13 @@ export const KEPT_PREFIX = '.kept.';
 export class KiError extends Error {
     /** Set so that `String(error)` and a log name the type. */
     name = 'KiError';
+    /**
+     * The same message without the store's path, which holds the user's home folder name: it says "the store folder
+     * (KI_HOME)" instead. The MCP server shows this one to the model. Undefined when the message holds no path.
+     */
+    withoutPath;
+    constructor(message, options = {}) {
+        super(message);
+        this.withoutPath = options.withoutPath;
+    }
 }
