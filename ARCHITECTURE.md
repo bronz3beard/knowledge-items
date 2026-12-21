@@ -27,7 +27,7 @@ flowchart LR
 
 | Part       | File                 | What it does                                                        |
 | ---------- | -------------------- | ------------------------------------------------------------------- |
-| Store      | `KI_HOME`            | One folder per item. Default `~/.knowledge-items`. It need not exist: with no folder, every reader sees an empty store, and the first create makes it. A file or a link to nothing at its path is reported by every call as "not a folder". |
+| Store      | `KI_HOME`            | One folder per item. Default `~/.knowledge-items`. It need not exist: with no folder, every reader sees an empty store, and the first create makes it. A file or a link to nothing at its path is reported by every call as "not a folder", and a file above it as "a part of its path is a file". |
 | Library    | `src/store.ts` and the files below it | List, read, create or update, approve, validate. Checks every slug. See "Inside the library". |
 | Copy       | `src/copy.ts`        | Copies items from folders the caller names into the store. One bad entry is reported and skipped, never fatal. Makes the store folder only when it has an item to copy; a store folder that cannot be made stops the run with an error that says why. |
 | CLI        | `src/cli.ts`         | The library's calls as commands, with `--json`.                     |

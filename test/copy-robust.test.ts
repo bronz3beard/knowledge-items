@@ -118,7 +118,7 @@ describe('a store the copy cannot make stops the run', () => {
     const home = path.join(parent, 'store');
     await assert.rejects(copyItemsFromRoots({ roots: [twoItems()], home }), {
       name: 'KiError',
-      message: `The store folder ${home} cannot be made (a part of its path is not a folder). Use another store folder (KI_HOME), or fix that path.`,
+      message: `The store folder ${home} cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).`,
     });
   });
 });

@@ -2,7 +2,7 @@
 // in plain words, instead of "not found" or a raw error code.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { BUILT_CLI, childEnv, strayHomeEntries, tempDir } from './helpers.js';
@@ -61,12 +61,16 @@ describe('a store path that is not a folder', () => {
     }
   });
 
-  it('a file above it: create says the store cannot be made, and why', async () => {
+  it('a file above it: every call names the store, says a part of its path is a file, and moving that file works', async () => {
     const parent = path.join(tempDir('odd'), 'file');
     writeFileSync(parent, 'not a folder');
     const home = path.join(parent, 'store');
-    const { create } = await everyCall(home);
-    assert.equal(create, `The store folder ${home} cannot be made (a part of its path is not a folder). Use another store folder (KI_HOME), or fix that path.`);
+    assert.deepEqual(
+      await everyCall(home),
+      allSay(`The store folder ${home} cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).`)
+    );
+    renameSync(parent, `${parent}-moved`);
+    assert.equal((await new KiService({ home }).upsertKnowledgeItem({ slug: 'x', summary: 's', artifacts: [] })).slug, 'x');
   });
 
   it('the command line gives the same message, and works with another store folder', () => {

@@ -20,7 +20,8 @@ one.
   `null`) and a create gave a raw error code. A store folder that cannot be
   made is named with the reason. A link to a folder that cannot be reached,
   for example for lack of permission, is said as that ("cannot be read"),
-  not as "not a folder".
+  not as "not a folder". A file above the store's path is named by every
+  call: "a part of its path is a file".
 - `readKnowledgeItem` now throws a `KiError` for a folder in the store that has
   no `metadata.json`, and says how to fix it, where it returned `null` as for
   an item that does not exist. `read` and `approve` on the command line and in

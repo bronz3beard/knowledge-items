@@ -31,11 +31,16 @@ export async function placeIfFree(source, target) {
 /**
  * The error to throw when something is at the store's path but it is not a folder: a file, or a link to nothing or
  * to a file. A link whose folder cannot be reached, for example for lack of permission, is said as that: it may be
- * a good link. Undefined when the store is a folder (or a link to one), or when nothing is there.
+ * a good link. So is a file above the store's path. Undefined when the store is a folder (or a link to one), or when
+ * nothing is there.
  */
 export async function storeNotAFolder(home) {
-    if ((await fs.lstat(home).catch(() => undefined)) === undefined)
-        return undefined;
+    try {
+        await fs.lstat(home);
+    }
+    catch (error) {
+        return hasCode(error, 'ENOTDIR') ? partOfPathIsAFile(home) : undefined;
+    }
     try {
         if ((await fs.stat(home)).isDirectory())
             return undefined;
@@ -50,10 +55,13 @@ export async function storeNotAFolder(home) {
 }
 /** True when nothing at all is at the store's path. Most users never make a store, so that is a normal state. */
 export const storeIsMissing = (home) => fs.lstat(home).then(() => false, (error) => hasCode(error, 'ENOENT'));
+/** The error for a store path with a file above it, where a folder should be: ENOTDIR on that path. */
+const partOfPathIsAFile = (home) => new KiError(`The store folder ${escapeText(home)} cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).`);
 /** The error for a store folder that cannot be made. ENOTDIR on the store's path means a folder above it is not one. */
 export function storeCannotBeMade(home, error) {
-    const reason = hasCode(error, 'ENOTDIR') ? 'a part of its path is not a folder' : plainFsReason(error);
-    return new KiError(`The store folder ${escapeText(home)} cannot be made (${reason}). Use another store folder (KI_HOME), or fix that path.`);
+    if (hasCode(error, 'ENOTDIR'))
+        return partOfPathIsAFile(home);
+    return new KiError(`The store folder ${escapeText(home)} cannot be made (${plainFsReason(error)}). Use another store folder (KI_HOME), or fix that path.`);
 }
 /** Makes the store folder when it is not there. Throws a `KiError` that says why when it cannot be made. */
 export async function makeStore(home) {
