@@ -1,0 +1,189 @@
+#!/usr/bin/env node
+// The command line: the same calls as the library, on the store in KI_HOME. Results go to stdout (JSON with --json),
+// messages for a person to stderr. Exit code 0 when done, 1 when the call failed, 2 when the command line is wrong.
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { parseArgs } from 'node:util';
+import { formatKnowledgeItem } from './format.js';
+import { KiError, KiService, resolveKiHome } from './store.js';
+import { escapeText, plainFsReason, quoted, safeJson } from './text.js';
+import { VERSION } from './version.js';
+const USAGE = `Usage: knowledge-items <command> [options]
+
+Commands:
+  list [--project <name>]                 List the items in the store
+  read <slug>                             Print one item and its artifacts
+  create <slug> --summary <text>          Create an item, or update the one with that slug
+         [--artifact <file>]...             a file to store as an artifact, under its own name (repeatable)
+         [--project <name>]                 the project the item belongs to
+         [--tag <tag>]... [--reference <text>]...
+  approve <slug> --status <status>        Set the approval state: draft, human-approved or rejected
+          [--by <who>]
+  validate [<slug>]                       Check one item, or every item, against format v1
+
+Options:
+  --json       Print the result as JSON
+  --help       Show this text
+  --version    Show the version
+`;
+class UsageError extends Error {
+}
+const print = (value) => void process.stdout.write(value.endsWith('\n') ? value : `${value}\n`);
+const printJson = (value) => print(safeJson(value));
+function needSlug(positionals) {
+    const slug = positionals[1];
+    if (slug === undefined || positionals.length > 2)
+        throw new UsageError(`"${positionals[0]}" takes one slug.`);
+    return slug;
+}
+function validationLines(results) {
+    return results
+        .flatMap((r) => [
+        r.ok && r.warnings.length === 0 ? `${escapeText(r.slug)}: ok` : undefined,
+        ...r.errors.map((e) => `${escapeText(r.slug)}: ${escapeText(e)}`),
+        ...r.warnings.map((w) => `${escapeText(r.slug)}: warning: ${escapeText(w)}`),
+    ])
+        .filter((line) => line !== undefined)
+        .join('\n');
+}
+/** The store folder for the help text. Help must print even when KI_HOME is unusable. */
+function storeFolderForHelp() {
+    try {
+        return escapeText(resolveKiHome());
+    }
+    catch (error) {
+        return `not usable: ${escapeText(error instanceof Error ? error.message : String(error))}`;
+    }
+}
+async function main(argv) {
+    let parsed;
+    try {
+        parsed = parseArgs({
+            args: argv,
+            allowPositionals: true,
+            options: {
+                json: { type: 'boolean', default: false },
+                help: { type: 'boolean', default: false },
+                version: { type: 'boolean', default: false },
+                project: { type: 'string' },
+                summary: { type: 'string' },
+                artifact: { type: 'string', multiple: true },
+                tag: { type: 'string', multiple: true },
+                reference: { type: 'string', multiple: true },
+                status: { type: 'string' },
+                by: { type: 'string' },
+            },
+        });
+    }
+    catch (error) {
+        throw new UsageError(error instanceof Error ? error.message : String(error));
+    }
+    const { values, positionals } = parsed;
+    if (values.version) {
+        print(VERSION);
+        return 0;
+    }
+    if (values.help || positionals.length === 0) {
+        print(`${USAGE}\nStore folder: ${storeFolderForHelp()}`);
+        return values.help ? 0 : 2;
+    }
+    const service = new KiService();
+    switch (positionals[0]) {
+        case 'list': {
+            if (positionals.length > 1)
+                throw new UsageError('"list" takes no slug.');
+            const items = await service.listKnowledgeItems(values.project);
+            if (values.json)
+                printJson(items);
+            else if (items.length > 0)
+                print(items.map((i) => [i.slug, i.projectName ?? '-', i.summary ?? '-'].map(escapeText).join('\t')).join('\n'));
+            return 0;
+        }
+        case 'read': {
+            const slug = needSlug(positionals);
+            const item = await service.readKnowledgeItem(slug);
+            if (item === null)
+                throw new KiError(`Knowledge item "${slug}" was not found.`);
+            if (values.json)
+                printJson(item);
+            else
+                print(formatKnowledgeItem(item));
+            return 0;
+        }
+        case 'create': {
+            const slug = needSlug(positionals);
+            if (values.summary === undefined)
+                throw new UsageError('"create" needs --summary <text>.');
+            const artifacts = [];
+            for (const file of values.artifact ?? []) {
+                const content = await fs.readFile(file, 'utf8').catch((error) => {
+                    throw new KiError(`The artifact file ${quoted(path.basename(file))} cannot be read (${plainFsReason(error)}).`);
+                });
+                artifacts.push({ name: path.basename(file), content });
+            }
+            const item = await service.upsertKnowledgeItem({
+                slug,
+                summary: values.summary,
+                artifacts,
+                projectName: values.project,
+                tags: values.tag,
+                references: values.reference,
+            });
+            if (values.json)
+                printJson({ slug: item.slug, metadata: item.metadata, artifacts: artifacts.map((a) => a.name) });
+            else
+                print(escapeText(`Created or updated knowledge item: ${item.slug}`));
+            return 0;
+        }
+        case 'approve': {
+            const slug = needSlug(positionals);
+            if (values.status === undefined)
+                throw new UsageError('"approve" needs --status <draft|human-approved|rejected>.');
+            await service.setApproval(slug, values.status, values.by);
+            if (values.json)
+                printJson({ slug, status: values.status });
+            else
+                print(escapeText(`Approval of ${slug} is now ${values.status}.`));
+            return 0;
+        }
+        case 'validate': {
+            if (positionals.length > 2)
+                throw new UsageError('"validate" takes at most one slug.');
+            const results = positionals[1] === undefined ? await service.validateAll() : [await service.validateKnowledgeItem(positionals[1])];
+            if (values.json)
+                printJson(results);
+            else if (results.length > 0)
+                print(validationLines(results));
+            return results.every((r) => r.ok) ? 0 : 1;
+        }
+        default:
+            throw new UsageError(`Unknown command "${positionals[0]}".`);
+    }
+}
+// A reader that stops early (for example "| head -1") closes the pipe: that is the end of the work, not a failure.
+process.stdout.on('error', (error) => {
+    if (error.code === 'EPIPE')
+        process.exit(0);
+    throw error;
+});
+try {
+    process.exitCode = await main(process.argv.slice(2));
+}
+catch (error) {
+    if (error instanceof UsageError) {
+        process.stderr.write(`${escapeText(error.message)}\n\n${USAGE}`);
+        process.exitCode = 2;
+    }
+    else if (error instanceof KiError) {
+        process.stderr.write(`${escapeText(error.message)}\n`);
+        process.exitCode = 1;
+    }
+    else if (error?.code !== undefined) {
+        // A file-system error is given in plain words, without its path.
+        process.stderr.write(`A file could not be read or written (${plainFsReason(error)}). Check the store folder and its permissions.\n`);
+        process.exitCode = 1;
+    }
+    else {
+        throw error;
+    }
+}

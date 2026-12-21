@@ -1,0 +1,32 @@
+import { escapeBlock, escapeText as oneLine } from './text.js';
+/** A fence of backticks longer than any run of backticks in the content, so the content cannot close it. */
+function fenceFor(content) {
+    const longest = Math.max(0, ...(content.match(/`+/g) ?? []).map((run) => run.length));
+    return '`'.repeat(Math.max(3, longest + 1));
+}
+/** A value on one line: "-" when it is not set, and JSON when a hand-written file holds something that is not text. */
+const shown = (value) => oneLine(value === undefined || value === null ? '-' : typeof value === 'string' ? value : JSON.stringify(value));
+/** An item as text for a person or a model: the header lines, the references, then each artifact in a code fence. */
+export function formatKnowledgeItem(item) {
+    const { metadata } = item;
+    let text = `# ${oneLine(item.slug)}\n\n`;
+    text += `Summary: ${shown(metadata.summary)}\n`;
+    text += `Project: ${shown(metadata.projectName || 'global')}\n`;
+    text += `Created: ${shown(metadata.createdAt)}\n`;
+    text += `Updated: ${shown(metadata.updatedAt)}\n`;
+    if (metadata.approval?.status) {
+        text += `Approval: ${shown(metadata.approval.status)}${metadata.approval.by ? ` by ${shown(metadata.approval.by)}` : ''}\n`;
+    }
+    text += '\n';
+    if (Array.isArray(metadata.references) && metadata.references.length > 0) {
+        text += `## References\n${metadata.references.map((r) => `- ${shown(r)}`).join('\n')}\n\n`;
+    }
+    text += '## Artifacts\n\n';
+    for (const artifact of item.artifacts) {
+        // Hidden characters in the text are shown escaped; the fence is longer than any run of backticks in it.
+        const content = escapeBlock(artifact.content);
+        const fence = fenceFor(content);
+        text += `### ${oneLine(artifact.name)}\n\n${fence}\n${content}\n${fence}\n\n`;
+    }
+    return text;
+}

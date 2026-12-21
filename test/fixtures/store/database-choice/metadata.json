@@ -1,0 +1,19 @@
+{
+  "summary": "Which database the example project uses, and why",
+  "createdAt": "2026-01-02T03:04:05.000Z",
+  "updatedAt": "2026-02-03T04:05:06.000Z",
+  "projectName": "example-project",
+  "tags": [
+    "architecture"
+  ],
+  "approval": {
+    "status": "human-approved",
+    "by": "project-lead",
+    "timestamp": "2026-02-03T04:05:06.000Z"
+  },
+  "decision": {
+    "answer": "Use PostgreSQL",
+    "by": "owner",
+    "on": "2026-02-03"
+  }
+}

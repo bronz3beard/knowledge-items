@@ -1,0 +1,4 @@
+node_modules/
+.test-build/
+.verify-build/
+.verify-private-words

@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/zenithfoundry/knowledge-items/blob/main/spec/metadata.schema.json",
+  "title": "Knowledge item metadata, format v1",
+  "description": "The metadata.json file of one knowledge item. The item's folder name is its slug and must match x-slug-pattern. Fields not listed here are allowed and are kept by every write.",
+  "x-slug-pattern": "^[a-z0-9][a-z0-9-]{0,99}$",
+  "type": "object",
+  "required": ["summary", "createdAt", "updatedAt"],
+  "additionalProperties": true,
+  "properties": {
+    "summary": {
+      "type": "string",
+      "description": "Short summary of the item."
+    },
+    "createdAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T",
+      "description": "When the item was created: an ISO 8601 date and time, such as 2026-01-02T03:04:05.000Z. Set once. Writers use that exact form; readers accept any value that starts with a date and a T and that parses as a date and time, with or without a time zone."
+    },
+    "updatedAt": {
+      "type": "string",
+      "pattern": "^\\d{4}-\\d{2}-\\d{2}T",
+      "description": "When the item was last written. Same form as createdAt."
+    },
+    "projectName": {
+      "type": "string",
+      "description": "The project the item belongs to. Optional in the format, but a reader that filters by project does not see an item without it."
+    },
+    "references": {
+      "type": "array",
+      "items": { "type": "string" },
+      "description": "Where the knowledge came from: conversation ids or URLs."
+    },
+    "tags": {
+      "type": "array",
+      "items": { "type": "string" }
+    },
+    "approval": {
+      "type": "object",
+      "required": ["status"],
+      "additionalProperties": true,
+      "properties": {
+        "status": {
+          "enum": ["draft", "human-approved", "rejected"],
+          "description": "Only human-approved means a person signed the item off."
+        },
+        "by": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Who set the status."
+        },
+        "timestamp": {
+          "type": "string",
+          "description": "When the status was set, ISO 8601."
+        }
+      }
+    },
+    "decision": {
+      "description": "Owned by other writers, for example an owner's recorded answer. This package never sets or changes it, and keeps it on every write."
+    }
+  }
+}

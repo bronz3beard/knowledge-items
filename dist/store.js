@@ -1,0 +1,672 @@
+// The store: one folder per item under KI_HOME.
+//
+//   <KI_HOME>/<slug>/metadata.json
+//   <KI_HOME>/<slug>/artifacts/*.md
+//
+// Every write goes to a temp name in the store root (it starts with a dot, so no reader takes it for an item) and is
+// renamed into place, so a reader never sees half a file or half a new item.
+import { randomUUID } from 'node:crypto';
+import { constants as fsConstants } from 'node:fs';
+import * as fs from 'node:fs/promises';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { LOCK_PREFIX, LOCK_WAIT_MS, LockBlocked, LockBusy, LockUnreadable, acquireLock, lockIsHeld } from './lock.js';
+import { escapeText, plainFsReason, quoted } from './text.js';
+/** A slug is the item's folder name. */
+export const SLUG_PATTERN = /^[a-z0-9][a-z0-9-]{0,99}$/;
+export const APPROVAL_STATUSES = ['draft', 'human-approved', 'rejected'];
+export const REQUIRED_FIELDS = ['summary', 'createdAt', 'updatedAt'];
+/** What a strict outside reader accepts: larger files, or more Markdown artifacts, make it refuse the item. */
+export const READER_MAX_FILE_BYTES = 256 * 1024;
+export const READER_MAX_ARTIFACTS = 50;
+/** Temp files and folders in the store root start with this. */
+export const TEMP_PREFIX = '.tmp-';
+/** Old copies that a failed update could not put back: `.kept.<slug>.<id>` in the store root. A dot is not in any slug. */
+export const KEPT_PREFIX = '.kept.';
+/** An error whose message is meant to be shown to the caller as it is. */
+export class KiError extends Error {
+    name = 'KiError';
+}
+/** The store folder: `KI_HOME` when set, else `.knowledge-items` in the home folder. */
+export function resolveKiHome(env = process.env) {
+    const fromEnv = env.KI_HOME;
+    if (fromEnv === undefined || fromEnv === '')
+        return path.join(os.homedir(), '.knowledge-items');
+    if (!path.isAbsolute(fromEnv))
+        throw new KiError(`KI_HOME must be an absolute path, but it is ${escapeText(JSON.stringify(fromEnv))}.`);
+    return path.normalize(fromEnv);
+}
+/** The store folder must be absolute: a relative one would depend on where the caller happens to run. */
+export function assertAbsoluteHome(home) {
+    if (typeof home === 'string' && path.isAbsolute(home))
+        return;
+    throw new KiError(`The store folder must be an absolute path, but it is ${escapeText(JSON.stringify(home) ?? String(home))}.`);
+}
+export function isValidSlug(slug) {
+    return typeof slug === 'string' && SLUG_PATTERN.test(slug);
+}
+export function assertSlug(slug) {
+    if (isValidSlug(slug))
+        return;
+    throw new KiError(`Not a valid slug: ${quoted(slug)}. Use lowercase letters, digits and hyphens, starting with a letter or digit, at most 100 characters.`);
+}
+const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
+const isStringList = (value) => Array.isArray(value) && value.every((v) => typeof v === 'string');
+const isIsoTime = (value) => typeof value === 'string' && /^\d{4}-\d{2}-\d{2}T/.test(value) && !Number.isNaN(Date.parse(value));
+const hasCode = (error, ...codes) => codes.includes(error?.code ?? '');
+/** True when renaming a folder to `target` failed because `target` is already there. */
+export async function renameLostToExisting(error, target) {
+    if (!hasCode(error, 'ENOTEMPTY', 'EEXIST', 'EPERM'))
+        return false;
+    return (await fs.lstat(target).catch(() => undefined)) !== undefined;
+}
+/**
+ * Characters a file name must not hold: path separators, control and format characters, line separators, every
+ * space but the plain one, blank-looking fillers, variation selectors, every other code point a display leaves out
+ * by default, and half of a surrogate pair.
+ */
+const BAD_NAME_CHARACTERS = /[/\\\p{Cc}\p{Cs}\p{Cf}\p{Zl}\p{Zp}\u00A0\u1680\u2000-\u200A\u202F\u205F\u3000\u115F\u1160\u2800\u3164\uFFA0\p{Variation_Selector}\p{Default_Ignorable_Code_Point}]/u;
+function assertArtifactName(name) {
+    const ok = typeof name === 'string' &&
+        name !== '' &&
+        name !== '.' &&
+        name !== '..' &&
+        name === name.trim() &&
+        !BAD_NAME_CHARACTERS.test(name) &&
+        Buffer.byteLength(name) <= 255;
+    if (ok)
+        return;
+    throw new KiError(`Not a valid artifact name: ${quoted(name)}. Use a plain file name such as notes.md, with no folder part.`);
+}
+/**
+ * Two names with the same key are one file on a file system that ignores letter case or accent form. Upper case
+ * first, then lower: that is a full fold, so "ß" meets "SS", "ﬁ" meets "fi" and "ς" meets "σ".
+ */
+const nameKey = (name) => name.normalize('NFC').toUpperCase().toLowerCase();
+const notRegularMessage = (name, slug) => `The artifact ${quoted(name)} cannot be written: artifacts/${escapeText(name)} in "${slug}" is not a regular file.`;
+const sameFileMessage = (name, slug) => `The artifact name ${quoted(name)} is the same file as an existing file of "${slug}" on this file system. Use that file's exact name to replace it, or another name.`;
+/**
+ * Makes `target` from `source` only when nothing is there: a hard link, which the disk refuses with EEXIST when the
+ * name, or a name it treats as the same, is taken. Where a link cannot be made (a disk without links, a locked
+ * source), an exclusive copy does the same.
+ */
+async function placeIfFree(source, target) {
+    try {
+        await fs.link(source, target);
+    }
+    catch (error) {
+        if (!hasCode(error, 'EPERM', 'ENOTSUP', 'EOPNOTSUPP', 'ENOSYS', 'EMLINK'))
+            throw error;
+        await fs.copyFile(source, target, fsConstants.COPYFILE_EXCL);
+    }
+}
+/** JSON text, with or without a byte order mark in front. */
+const parseJson = (text) => JSON.parse(text.charCodeAt(0) === 0xfeff ? text.slice(1) : text);
+/** lstat of an entry; undefined only when it is not there. No permission is an error, never "missing". */
+async function lstatIfThere(target, unreadable) {
+    try {
+        return await fs.lstat(target);
+    }
+    catch (error) {
+        if (hasCode(error, 'ENOENT', 'ENOTDIR'))
+            return undefined;
+        throw new KiError(`${unreadable} cannot be read (${plainFsReason(error)}).`);
+    }
+}
+/** One sentence per problem a write would leave in metadata.json, each with the way out. */
+function refusal(o) {
+    const edit = `edit ${o.slug}/metadata.json`;
+    const sentences = o.problems.map((problem) => {
+        const field = (problem.split(/[ .]/)[0] ?? '');
+        let wayOut;
+        if (['projectName', 'references', 'tags'].includes(field))
+            wayOut = o.call === 'update' ? `give ${field} in the update` : `give ${field} in an update first`;
+        else if (field === 'approval')
+            wayOut = 'run approve for this item first';
+        else if (o.call === 'approve')
+            wayOut = 'update the item first (create with the same slug)';
+        return `${problem}: ${wayOut === undefined ? edit : `${wayOut}, or ${edit}`}.`;
+    });
+    return `"${o.slug}" was not changed, because its metadata.json holds values this call does not replace. ${sentences.join(' ')}`;
+}
+/** The approval record as it is stored: status, by and timestamp only, each of the right type. */
+function cleanApproval(approval) {
+    if (!isRecord(approval) || !APPROVAL_STATUSES.includes(approval.status)) {
+        const shown = quoted(isRecord(approval) ? approval.status : approval);
+        throw new KiError(`Not a valid approval status: ${shown}. Use ${APPROVAL_STATUSES.slice(0, -1).join(', ')} or ${APPROVAL_STATUSES.at(-1)}.`);
+    }
+    for (const field of ['by', 'timestamp']) {
+        if (approval[field] !== undefined && typeof approval[field] !== 'string')
+            throw new KiError(`approval.${field} must be a string.`);
+    }
+    // An empty "by" means "not given": a reader that wants a name must never see "".
+    const by = typeof approval.by === 'string' && approval.by.trim() !== '' ? approval.by : undefined;
+    return { status: approval.status, by, timestamp: approval.timestamp };
+}
+function checkInput(input, key) {
+    if (!isRecord(input))
+        throw new KiError('The item must be an object with slug, summary and artifacts.');
+    assertSlug(input.slug);
+    if (typeof input.summary !== 'string')
+        throw new KiError('summary must be a string.');
+    if (!Array.isArray(input.artifacts))
+        throw new KiError('artifacts must be a list of { name, content }.');
+    const seen = new Map();
+    for (const artifact of input.artifacts) {
+        if (!isRecord(artifact) || typeof artifact.content !== 'string')
+            throw new KiError('artifacts must be a list of { name, content }.');
+        assertArtifactName(artifact.name);
+        const twin = seen.get(key(artifact.name));
+        if (twin === artifact.name)
+            throw new KiError(`The artifact name ${quoted(artifact.name)} is given twice.`);
+        if (twin !== undefined) {
+            throw new KiError(`The artifact names ${quoted(twin)} and ${quoted(artifact.name)} are the same file on some file systems. Use names that differ in more than letter case or accents.`);
+        }
+        seen.set(key(artifact.name), artifact.name);
+    }
+    if (input.projectName !== undefined && typeof input.projectName !== 'string')
+        throw new KiError('projectName must be a string.');
+    if (input.references !== undefined && !isStringList(input.references))
+        throw new KiError('references must be a list of strings.');
+    if (input.tags !== undefined && !isStringList(input.tags))
+        throw new KiError('tags must be a list of strings.');
+}
+/** Checks a parsed metadata.json against format v1. Errors break the format; warnings hide the item from some readers. */
+export function validateMetadata(value) {
+    const errors = [];
+    const warnings = [];
+    if (!isRecord(value))
+        return { errors: ['metadata.json must hold a JSON object'], warnings };
+    if (value.summary === undefined)
+        errors.push('summary is missing');
+    else if (typeof value.summary !== 'string')
+        errors.push('summary must be a string');
+    // A creation date is never rewritten, so one in another form is a warning: an error would be one no write can fix.
+    if (value.createdAt === undefined)
+        errors.push('createdAt is missing');
+    else if (!isIsoTime(value.createdAt))
+        warnings.push('createdAt is not an ISO 8601 date and time: it is kept as it is');
+    if (value.updatedAt === undefined)
+        errors.push('updatedAt is missing');
+    else if (!isIsoTime(value.updatedAt))
+        errors.push('updatedAt must be a date and time in ISO 8601 form');
+    if (value.projectName === undefined)
+        warnings.push('projectName is missing: a reader that filters by project will not see this item');
+    else if (typeof value.projectName !== 'string')
+        errors.push('projectName must be a string');
+    for (const field of ['references', 'tags']) {
+        if (value[field] !== undefined && !isStringList(value[field]))
+            errors.push(`${field} must be a list of strings`);
+    }
+    if (value.approval !== undefined) {
+        const approval = value.approval;
+        if (!isRecord(approval))
+            errors.push('approval must be an object');
+        else {
+            if (!APPROVAL_STATUSES.includes(approval.status))
+                errors.push(`approval.status must be ${APPROVAL_STATUSES.slice(0, -1).join(', ')} or ${APPROVAL_STATUSES.at(-1)}`);
+            if (approval.by !== undefined && (typeof approval.by !== 'string' || approval.by === ''))
+                errors.push('approval.by must be a non-empty string');
+            if (approval.timestamp !== undefined && typeof approval.timestamp !== 'string')
+                errors.push('approval.timestamp must be a string');
+        }
+    }
+    return { errors, warnings };
+}
+export class KiService {
+    home;
+    now;
+    nameKey;
+    lock;
+    constructor(options = {}) {
+        this.home = options.home ?? resolveKiHome();
+        assertAbsoluteHome(this.home);
+        this.now = options.now ?? (() => new Date());
+        this.nameKey = options.artifactNameKey ?? nameKey;
+        this.lock = options.lock ?? {};
+    }
+    /**
+     * Every readable item, sorted by slug; only those of `projectName` when it is given. An item whose metadata.json
+     * cannot be read or parsed is passed over; one with no summary is listed without one.
+     */
+    async listKnowledgeItems(projectName) {
+        const results = [];
+        for (const slug of await this.itemFolders()) {
+            if (!isValidSlug(slug))
+                continue;
+            const metadata = await this.readMetadata(slug).catch(() => undefined);
+            if (metadata === undefined)
+                continue;
+            const project = typeof metadata.projectName === 'string' ? metadata.projectName : undefined;
+            if (projectName && project !== projectName)
+                continue;
+            results.push({ slug, summary: typeof metadata.summary === 'string' ? metadata.summary : undefined, projectName: project });
+        }
+        return results;
+    }
+    /** The item with its artifacts, or null when there is none of that slug. Links are never followed. */
+    async readKnowledgeItem(slug) {
+        assertSlug(slug);
+        const metadata = await this.readMetadata(slug);
+        if (metadata === undefined)
+            return null;
+        const artifactsDir = path.join(this.home, slug, 'artifacts');
+        const artifacts = [];
+        try {
+            for (const name of await this.regularFiles(artifactsDir)) {
+                artifacts.push({ name, content: await fs.readFile(path.join(artifactsDir, name), 'utf8') });
+            }
+        }
+        catch (error) {
+            throw new KiError(`The artifacts of "${slug}" cannot be read (${plainFsReason(error)}).`);
+        }
+        return { slug, metadata: metadata, artifacts };
+    }
+    /**
+     * Creates the item, or updates it. An update merges: every metadata field the input does not give is kept as it
+     * is, known or not, and artifacts the input does not name stay in place. The whole call holds the item's lock.
+     */
+    async upsertKnowledgeItem(input) {
+        checkInput(input, this.nameKey);
+        const approval = input.approval === undefined ? undefined : cleanApproval(input.approval);
+        await fs.mkdir(this.home, { recursive: true });
+        return this.locked(input.slug, () => this.upsertLocked(input, approval));
+    }
+    async upsertLocked(input, approval) {
+        const itemDir = path.join(this.home, input.slug);
+        const existing = await this.readMetadata(input.slug);
+        const now = this.now().toISOString();
+        const metadata = {
+            ...existing,
+            summary: input.summary,
+            // Set once. Whatever an older writer stored is kept as it is, never replaced.
+            createdAt: existing?.createdAt !== undefined ? existing.createdAt : now,
+            updatedAt: now,
+        };
+        if (input.projectName !== undefined)
+            metadata.projectName = input.projectName;
+        if (input.references !== undefined)
+            metadata.references = input.references;
+        if (input.tags !== undefined)
+            metadata.tags = input.tags;
+        if (approval !== undefined)
+            metadata.approval = approval;
+        // Never write what validate rejects: a broken field this update does not replace stops it.
+        const problems = validateMetadata(metadata).errors;
+        if (problems.length > 0)
+            throw new KiError(refusal({ slug: input.slug, problems, call: 'update' }));
+        await this.checkArtifactTargets(input.slug, input.artifacts);
+        const metadataText = JSON.stringify(metadata, null, 2);
+        const result = { slug: input.slug, metadata, artifacts: input.artifacts };
+        const isNew = (await fs.lstat(itemDir).catch(() => undefined)) === undefined;
+        if (isNew && (await this.createWhole({ itemDir, metadataText, artifacts: input.artifacts })))
+            return result;
+        // The item is there, or something outside this package (a copy, a person) made it a moment ago.
+        if (isNew)
+            return this.upsertLocked(input, approval);
+        await this.assertRealFolder(itemDir, input.slug);
+        await this.replaceInPlace({ slug: input.slug, itemDir, metadataText, artifacts: input.artifacts });
+        return result;
+    }
+    /**
+     * Updates an item that is there. The artifacts are written to a temp folder first and counted there, so two names
+     * that are one file never reach the item. Then they are placed one by one, metadata.json last. A failure on the
+     * way undoes the steps already taken, newest first. If an undo step fails too, the old copies are not deleted:
+     * they are kept in the store root and the error says where.
+     */
+    async replaceInPlace(o) {
+        // Named after the item, so that validate can tell whose old copies a killed update left behind.
+        const temp = path.join(this.home, `${TEMP_PREFIX}${o.slug}.${randomUUID()}`);
+        const old = path.join(temp, 'old');
+        const dir = path.join(o.itemDir, 'artifacts');
+        const undo = [];
+        let keepTemp = false;
+        try {
+            await this.stageArtifacts(path.join(temp, 'new'), o.artifacts);
+            await fs.mkdir(old);
+            // An artifacts folder this call made is removed again if it is still empty; if not, that is no failure.
+            if ((await fs.mkdir(dir, { recursive: true })) !== undefined)
+                undo.push(() => fs.rmdir(dir).catch(() => undefined));
+            for (const artifact of o.artifacts) {
+                undo.push(await this.placeArtifact({ slug: o.slug, name: artifact.name, from: path.join(temp, 'new', artifact.name), dir, backup: path.join(old, artifact.name) }));
+            }
+            // A name this call reports must be an entry of its own.
+            const entries = new Set(await fs.readdir(dir));
+            const merged = o.artifacts.find((artifact) => !entries.has(artifact.name));
+            if (merged !== undefined)
+                throw new KiError(sameFileMessage(merged.name, o.slug));
+            await this.writeFileAtomic(path.join(o.itemDir, 'metadata.json'), o.metadataText);
+        }
+        catch (error) {
+            const notUndone = [];
+            for (const step of undo.reverse())
+                await step().catch((undoError) => notUndone.push(undoError));
+            if (notUndone.length === 0)
+                throw error;
+            let kept = path.join(this.home, `${KEPT_PREFIX}${o.slug}.${randomUUID().slice(0, 8)}`);
+            await fs.rename(old, kept).catch(() => {
+                // Not even that: the copies stay where they are, and the temp folder is not removed.
+                kept = old;
+                keepTemp = true;
+            });
+            const why = (e) => (e instanceof KiError ? e.message : plainFsReason(e));
+            throw new KiError(`"${o.slug}" may be partly updated. The update failed (${why(error)}), and the old files could not be put back (${why(notUndone[0])}). The old copies are kept in ${kept}. Compare them with the item, then delete that folder.`);
+        }
+        finally {
+            if (!keepTemp)
+                await fs.rm(temp, { recursive: true, force: true });
+        }
+    }
+    /** Runs `work` while this process holds the item's lock. The lock is given back whatever happens. */
+    async locked(slug, work) {
+        const waitMs = this.lock.waitMs ?? LOCK_WAIT_MS;
+        const release = await acquireLock({ home: this.home, slug, ...this.lock }).catch((error) => {
+            // A link or a file at the lock's name is not ours: it is not read, followed, moved or deleted.
+            if (error instanceof LockBlocked) {
+                throw new KiError(`The store holds "${LOCK_PREFIX}${slug}", which is not a folder made by this package: it is a link or a file. Nothing was changed. Remove it, then try again.`);
+            }
+            if (error instanceof LockUnreadable) {
+                throw new KiError(`The store holds "${LOCK_PREFIX}${slug}", and it could not be read (${plainFsReason(error)}). Nothing was changed. If no write is going on, remove it, then try again.`);
+            }
+            // The store folder itself cannot be used. The file system's own error names the whole path; this does not.
+            if (typeof error?.code === 'string')
+                throw new KiError(`The store folder cannot be written (${plainFsReason(error)}). Nothing was changed.`);
+            if (!(error instanceof LockBusy))
+                throw error;
+            throw new KiError(`"${slug}" is being written by another process, and it did not finish within ${waitMs / 1000} seconds. Nothing was changed. Try again.`);
+        });
+        try {
+            return await work();
+        }
+        finally {
+            await release().catch(() => undefined);
+        }
+    }
+    /** Sets the approval record of an item. Every other field is kept. The call holds the item's lock. */
+    async setApproval(slug, status, by) {
+        assertSlug(slug);
+        const approval = cleanApproval({ status, by });
+        const notFound = () => new KiError(`Knowledge item "${slug}" was not found.`);
+        // Looked up before the lock too: without an item there may be no store folder to hold a lock.
+        if ((await this.readMetadata(slug)) === undefined)
+            throw notFound();
+        await this.locked(slug, async () => {
+            const existing = await this.readMetadata(slug);
+            if (existing === undefined)
+                throw notFound();
+            await this.assertRealFolder(path.join(this.home, slug), slug);
+            const now = this.now().toISOString();
+            const metadata = { ...existing, approval: { status: approval.status, by: approval.by, timestamp: now }, updatedAt: now };
+            // The same rule as an update: never write what validate rejects.
+            const problems = validateMetadata(metadata).errors;
+            if (problems.length > 0)
+                throw new KiError(refusal({ slug, problems, call: 'approve' }));
+            await this.writeFileAtomic(path.join(this.home, slug, 'metadata.json'), JSON.stringify(metadata, null, 2));
+        });
+    }
+    /** Checks one item on disk against format v1. */
+    async validateKnowledgeItem(slug) {
+        assertSlug(slug);
+        const itemDir = path.join(this.home, slug);
+        const errors = [];
+        const warnings = [];
+        const done = () => ({ slug, ok: errors.length === 0, errors, warnings });
+        const item = await lstatIfThere(itemDir, 'The store folder');
+        if (item === undefined)
+            throw new KiError(`Knowledge item "${slug}" was not found.`);
+        const inStore = (await fs.readdir(this.home)).sort();
+        for (const name of inStore.filter((entry) => entry.startsWith(`${KEPT_PREFIX}${slug}.`))) {
+            errors.push(`an update failed half-way and the item may be partly updated: the old copies are in ${name} in the store folder. Compare them with the item, then delete that folder`);
+        }
+        // The temp folder of an update holds the old files it has replaced so far. With no writer at work it was left
+        // by an update that was killed, and those are the only old copies.
+        // A temp name that is a link is not followed: what it points to is not in the store.
+        const holdsOldCopies = async (name) => {
+            const entry = await fs.lstat(path.join(this.home, name)).catch(() => undefined);
+            if (entry === undefined || !entry.isDirectory())
+                return false;
+            return (await this.regularFiles(path.join(this.home, name, 'old')).catch(() => [])).length > 0;
+        };
+        for (const name of inStore.filter((entry) => entry.startsWith(`${TEMP_PREFIX}${slug}.`))) {
+            if (!(await holdsOldCopies(name)))
+                continue;
+            if (await lockIsHeld({ home: this.home, slug })) {
+                // A writer at work, or a lock whose process id now belongs to another process: nobody can tell which.
+                warnings.push(`an update of this item is going on, or was stopped in the middle: ${name}/old in the store folder holds old copies of its artifacts. If no write is going on, compare them with the item, then delete ${name}`);
+                continue;
+            }
+            // Looked at again: a writer that was just finishing has removed it by now.
+            if (!(await holdsOldCopies(name)))
+                continue;
+            errors.push(`an update of this item was stopped in the middle: the old copies of the artifacts it had replaced are in ${name}/old in the store folder. Compare them with the item, then delete ${name}`);
+        }
+        if (!item.isDirectory()) {
+            errors.push(item.isSymbolicLink() ? 'the item is a link, not a folder' : 'the item is not a folder');
+            return done();
+        }
+        let meta;
+        try {
+            meta = await fs.lstat(path.join(itemDir, 'metadata.json'));
+        }
+        catch (error) {
+            if (!hasCode(error, 'ENOENT')) {
+                errors.push(`the item cannot be read (${plainFsReason(error)})`);
+                return done();
+            }
+        }
+        if (meta === undefined)
+            errors.push('metadata.json is missing');
+        else if (!meta.isFile())
+            errors.push('metadata.json is not a regular file');
+        else {
+            const text = await fs.readFile(path.join(itemDir, 'metadata.json'), 'utf8').catch((error) => {
+                errors.push(`metadata.json cannot be read (${plainFsReason(error)})`);
+                return undefined;
+            });
+            if (text !== undefined) {
+                try {
+                    const check = validateMetadata(parseJson(text));
+                    errors.push(...check.errors);
+                    warnings.push(...check.warnings);
+                }
+                catch {
+                    errors.push('metadata.json is not valid JSON');
+                }
+            }
+            if (meta.size > READER_MAX_FILE_BYTES)
+                warnings.push('metadata.json is larger than 256 KB: a strict reader refuses the item');
+        }
+        const artifactsDir = path.join(itemDir, 'artifacts');
+        const art = await fs.lstat(artifactsDir).catch(() => undefined);
+        if (art !== undefined && !art.isDirectory())
+            errors.push(art.isSymbolicLink() ? 'artifacts is a link, not a folder' : 'artifacts is not a folder');
+        const entries = art?.isDirectory()
+            ? await fs.readdir(artifactsDir, { withFileTypes: true }).catch((error) => {
+                errors.push(`artifacts cannot be read (${plainFsReason(error)})`);
+                return undefined;
+            })
+            : undefined;
+        if (entries !== undefined) {
+            let markdownFiles = 0;
+            for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+                if (!entry.isFile())
+                    errors.push(`artifacts/${entry.name} is not a regular file`);
+                else if (!entry.name.endsWith('.md'))
+                    warnings.push(`artifacts/${entry.name} does not end in .md: a reader that takes only .md files will skip it`);
+                else {
+                    markdownFiles += 1;
+                    if ((await fs.lstat(path.join(artifactsDir, entry.name))).size > READER_MAX_FILE_BYTES) {
+                        warnings.push(`artifacts/${entry.name} is larger than 256 KB: a strict reader refuses the item`);
+                    }
+                }
+            }
+            if (markdownFiles > READER_MAX_ARTIFACTS) {
+                warnings.push(`artifacts holds ${markdownFiles} .md files: a strict reader refuses an item with more than ${READER_MAX_ARTIFACTS}`);
+            }
+        }
+        return done();
+    }
+    /** Checks every folder in the store, sorted by name. A folder whose name is not a slug is reported, not skipped. */
+    async validateAll() {
+        const results = [];
+        for (const name of await this.itemFolders()) {
+            if (!isValidSlug(name)) {
+                results.push({ slug: name, ok: false, errors: ['the folder name is not a valid slug'], warnings: [] });
+                continue;
+            }
+            // One item that cannot be checked is reported as such; the others are still checked.
+            results.push(await this.validateKnowledgeItem(name).catch((error) => ({
+                slug: name,
+                ok: false,
+                errors: [error instanceof KiError ? error.message : `the item cannot be checked (${plainFsReason(error)})`],
+                warnings: [],
+            })));
+        }
+        return results;
+    }
+    /** Names of the real folders in the store root, sorted. Dot names (temp entries) and links are left out. */
+    async itemFolders() {
+        try {
+            const entries = await fs.readdir(this.home, { withFileTypes: true });
+            return entries.filter((e) => e.isDirectory() && !e.name.startsWith('.')).map((e) => e.name).sort();
+        }
+        catch (error) {
+            if (hasCode(error, 'ENOENT'))
+                return [];
+            throw new KiError(`The store folder cannot be read (${plainFsReason(error)}).`);
+        }
+    }
+    /** The parsed metadata.json of an item; undefined when the item or the file is not there. */
+    async readMetadata(slug) {
+        const dir = await lstatIfThere(path.join(this.home, slug), 'The store folder');
+        if (dir === undefined)
+            return undefined;
+        if (!dir.isDirectory())
+            throw new KiError(`"${slug}" is not a regular folder in the store, so it is not read or written.`);
+        const file = path.join(this.home, slug, 'metadata.json');
+        const st = await lstatIfThere(file, `"${slug}"`);
+        if (st === undefined)
+            return undefined;
+        if (!st.isFile())
+            throw new KiError(`metadata.json of "${slug}" is not a regular file.`);
+        const text = await fs.readFile(file, 'utf8').catch((error) => {
+            throw new KiError(`metadata.json of "${slug}" cannot be read (${plainFsReason(error)}).`);
+        });
+        let parsed;
+        try {
+            parsed = parseJson(text);
+        }
+        catch {
+            throw new KiError(`metadata.json of "${slug}" is not valid JSON. Fix the file or remove the item first.`);
+        }
+        if (!isRecord(parsed))
+            throw new KiError(`metadata.json of "${slug}" does not hold a JSON object. Fix the file or remove the item first.`);
+        return parsed;
+    }
+    /** Names of the regular files in a folder, sorted; none when the folder is missing or is a link. */
+    async regularFiles(dir) {
+        const st = await fs.lstat(dir).catch(() => undefined);
+        if (st === undefined || !st.isDirectory())
+            return [];
+        const entries = await fs.readdir(dir, { withFileTypes: true });
+        return entries.filter((e) => e.isFile()).map((e) => e.name).sort();
+    }
+    async assertRealFolder(dir, slug) {
+        for (const target of [dir, path.join(dir, 'artifacts')]) {
+            const st = await fs.lstat(target).catch(() => undefined);
+            if (st !== undefined && !st.isDirectory())
+                throw new KiError(`"${slug}" cannot be written: ${path.relative(this.home, target)} is not a regular folder.`);
+        }
+    }
+    /**
+     * Refuses, before anything is written, an artifact that would land on a different existing file of the item (a
+     * name that differs only in letter case or accent form), or on something that is not a regular file. The name key
+     * is asked first, then the file system itself, which knows the pairs the key does not.
+     */
+    async checkArtifactTargets(slug, artifacts) {
+        const dir = path.join(this.home, slug, 'artifacts');
+        const st = await fs.lstat(dir).catch(() => undefined);
+        if (st === undefined || !st.isDirectory())
+            return;
+        const existing = await fs.readdir(dir, { withFileTypes: true });
+        for (const artifact of artifacts) {
+            const twin = existing.find((entry) => entry.name !== artifact.name && this.nameKey(entry.name) === this.nameKey(artifact.name));
+            if (twin !== undefined) {
+                throw new KiError(`The artifact name ${quoted(artifact.name)} collides with the existing file ${quoted(twin.name)} of "${slug}". Use that exact name to replace it, or another name.`);
+            }
+            const same = existing.find((entry) => entry.name === artifact.name);
+            if (same !== undefined && !same.isFile()) {
+                throw new KiError(notRegularMessage(artifact.name, slug));
+            }
+            if (same === undefined && (await fs.lstat(path.join(dir, artifact.name)).catch(() => undefined)) !== undefined) {
+                throw new KiError(sameFileMessage(artifact.name, slug));
+            }
+        }
+    }
+    /** Builds a new item in a temp folder and renames it into place. False when the slug was taken meanwhile. */
+    async createWhole(o) {
+        const temp = path.join(this.home, `${TEMP_PREFIX}${randomUUID()}`);
+        try {
+            await this.stageArtifacts(path.join(temp, 'artifacts'), o.artifacts);
+            await fs.writeFile(path.join(temp, 'metadata.json'), o.metadataText);
+            await fs.rename(temp, o.itemDir);
+            return true;
+        }
+        catch (error) {
+            await fs.rm(temp, { recursive: true, force: true });
+            if (await renameLostToExisting(error, o.itemDir))
+                return false;
+            throw error;
+        }
+    }
+    /**
+     * Puts one staged artifact into the item's artifacts folder and returns the step that undoes it. A name that is
+     * not in the folder is placed only if it is free: the disk itself refuses it when a file it treats as the same
+     * (another letter case or accent form) is there, and then so does this call. A name that is in the folder, spelled
+     * the same, is replaced by a rename, and the old file is kept as `backup` for the undo.
+     */
+    async placeArtifact(o) {
+        const target = path.join(o.dir, o.name);
+        if (!(await fs.readdir(o.dir)).includes(o.name)) {
+            await placeIfFree(o.from, target).catch((error) => {
+                throw hasCode(error, 'EEXIST') ? new KiError(sameFileMessage(o.name, o.slug)) : error;
+            });
+            return () => fs.unlink(target);
+        }
+        if (!(await fs.lstat(target)).isFile())
+            throw new KiError(notRegularMessage(o.name, o.slug));
+        await placeIfFree(target, o.backup);
+        try {
+            await fs.rename(o.from, target);
+        }
+        catch (error) {
+            await fs.unlink(o.backup).catch(() => undefined);
+            throw error;
+        }
+        return () => fs.rename(o.backup, target);
+    }
+    /**
+     * Writes the artifacts into a new folder and counts the files there. Fewer files than names means the file system
+     * took two names for one file: nothing is reported as written that is not its own file on disk.
+     */
+    async stageArtifacts(dir, artifacts) {
+        await fs.mkdir(dir, { recursive: true });
+        for (const artifact of artifacts)
+            await fs.writeFile(path.join(dir, artifact.name), artifact.content);
+        if ((await fs.readdir(dir)).length !== artifacts.length) {
+            throw new KiError('Two of the artifact names are the same file on this file system, so nothing was written. Use names that differ more.');
+        }
+    }
+    /** Writes a temp file in the store root, then renames it over `target`. */
+    async writeFileAtomic(target, text) {
+        const temp = path.join(this.home, `${TEMP_PREFIX}${randomUUID()}`);
+        try {
+            await fs.writeFile(temp, text, { flag: 'wx' });
+            await fs.rename(temp, target);
+        }
+        catch (error) {
+            await fs.rm(temp, { force: true });
+            throw error;
+        }
+    }
+}
