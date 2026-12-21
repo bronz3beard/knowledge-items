@@ -1,4 +1,4 @@
-import { type ApprovalStatus, type KiListEntry, type KiListReport, type KiServiceOptions, type KiValidation, type KnowledgeItem, type UpsertKiInput } from './types.js';
+import type { ApprovalStatus, KiListEntry, KiListReport, KiServiceOptions, KiValidation, KnowledgeItem, UpsertKiInput } from './types.js';
 export declare class KiService {
     readonly home: string;
     private readonly ctx;

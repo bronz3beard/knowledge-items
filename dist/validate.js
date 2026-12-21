@@ -1,0 +1,132 @@
+import * as fs from 'node:fs/promises';
+import * as path from 'node:path';
+import { hasCode, lstatIfThere } from './files.js';
+import { CLEAR_PREFIX, lockIsHeld } from './lock.js';
+import { parseJson, validateMetadata } from './metadata.js';
+import { assertSlug, isValidSlug } from './paths.js';
+import * as read from './read.js';
+import { plainFsReason } from './text.js';
+import { KEPT_PREFIX, KiError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, TEMP_PREFIX } from './types.js';
+/** Checks one item on disk against format v1. */
+export async function validateKnowledgeItem(home, slug) {
+    assertSlug(slug);
+    const itemDir = path.join(home, slug);
+    const errors = [];
+    const warnings = [];
+    const done = () => ({ slug, ok: errors.length === 0, errors, warnings });
+    const item = await lstatIfThere(itemDir, 'The store folder');
+    if (item === undefined)
+        throw new KiError(`Knowledge item "${slug}" was not found.`);
+    const inStore = (await fs.readdir(home)).sort();
+    for (const name of inStore.filter((entry) => entry.startsWith(`${KEPT_PREFIX}${slug}.`))) {
+        errors.push(`an update failed half-way and the item may be partly updated: the old copies are in ${name} in the store folder. Compare them with the item, then delete that folder`);
+    }
+    if (inStore.includes(`${CLEAR_PREFIX}${slug}`)) {
+        warnings.push(`the folder ${CLEAR_PREFIX}${slug} is in the store folder: while it is there, a lock left by a stopped program is not removed by itself. Delete it when no program is writing this item`);
+    }
+    // The temp folder of an update holds the old files it has replaced so far. With no writer at work it was left
+    // by an update that was killed, and those are the only old copies.
+    // A temp name that is a link is not followed: what it points to is not in the store.
+    const holdsOldCopies = async (name) => {
+        const entry = await fs.lstat(path.join(home, name)).catch(() => undefined);
+        if (entry === undefined || !entry.isDirectory())
+            return false;
+        return (await read.regularFiles(path.join(home, name, 'old')).catch(() => [])).length > 0;
+    };
+    for (const name of inStore.filter((entry) => entry.startsWith(`${TEMP_PREFIX}${slug}.`))) {
+        if (!(await holdsOldCopies(name)))
+            continue;
+        if (await lockIsHeld({ home: home, slug })) {
+            // A writer at work, or a lock whose process id now belongs to another process: nobody can tell which.
+            warnings.push(`an update of this item is going on, or was stopped in the middle: ${name}/old in the store folder holds old copies of its artifacts. If no write is going on, compare them with the item, then delete ${name}`);
+            continue;
+        }
+        // Looked at again: a writer that was just finishing has removed it by now.
+        if (!(await holdsOldCopies(name)))
+            continue;
+        errors.push(`an update of this item was stopped in the middle: the old copies of the artifacts it had replaced are in ${name}/old in the store folder. Compare them with the item, then delete ${name}`);
+    }
+    if (!item.isDirectory()) {
+        errors.push(item.isSymbolicLink() ? 'the item is a link, not a folder' : 'the item is not a folder');
+        return done();
+    }
+    let meta;
+    try {
+        meta = await fs.lstat(path.join(itemDir, 'metadata.json'));
+    }
+    catch (error) {
+        if (!hasCode(error, 'ENOENT')) {
+            errors.push(`the item cannot be read (${plainFsReason(error)})`);
+            return done();
+        }
+    }
+    if (meta === undefined)
+        errors.push('metadata.json is missing');
+    else if (!meta.isFile())
+        errors.push('metadata.json is not a regular file');
+    else {
+        const text = await fs.readFile(path.join(itemDir, 'metadata.json'), 'utf8').catch((error) => {
+            errors.push(`metadata.json cannot be read (${plainFsReason(error)})`);
+            return undefined;
+        });
+        if (text !== undefined) {
+            try {
+                const check = validateMetadata(parseJson(text));
+                errors.push(...check.errors);
+                warnings.push(...check.warnings);
+            }
+            catch {
+                errors.push('metadata.json is not valid JSON');
+            }
+        }
+        if (meta.size > READER_MAX_FILE_BYTES)
+            warnings.push('metadata.json is larger than 256 KB: a strict reader refuses the item');
+    }
+    const artifactsDir = path.join(itemDir, 'artifacts');
+    const art = await fs.lstat(artifactsDir).catch(() => undefined);
+    if (art !== undefined && !art.isDirectory())
+        errors.push(art.isSymbolicLink() ? 'artifacts is a link, not a folder' : 'artifacts is not a folder');
+    const entries = art?.isDirectory()
+        ? await fs.readdir(artifactsDir, { withFileTypes: true }).catch((error) => {
+            errors.push(`artifacts cannot be read (${plainFsReason(error)})`);
+            return undefined;
+        })
+        : undefined;
+    if (entries !== undefined) {
+        let markdownFiles = 0;
+        for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+            if (!entry.isFile())
+                errors.push(`artifacts/${entry.name} is not a regular file`);
+            else if (!entry.name.endsWith('.md'))
+                warnings.push(`artifacts/${entry.name} does not end in .md: a reader that takes only .md files will skip it`);
+            else {
+                markdownFiles += 1;
+                if ((await fs.lstat(path.join(artifactsDir, entry.name))).size > READER_MAX_FILE_BYTES) {
+                    warnings.push(`artifacts/${entry.name} is larger than 256 KB: a strict reader refuses the item`);
+                }
+            }
+        }
+        if (markdownFiles > READER_MAX_ARTIFACTS) {
+            warnings.push(`artifacts holds ${markdownFiles} .md files: a strict reader refuses an item with more than ${READER_MAX_ARTIFACTS}`);
+        }
+    }
+    return done();
+}
+/** Checks every folder in the store, sorted by name. A folder whose name is not a slug is reported, not skipped. */
+export async function validateAll(home) {
+    const results = [];
+    for (const name of await read.itemFolders(home)) {
+        if (!isValidSlug(name)) {
+            results.push({ slug: name, ok: false, errors: ['the folder name is not a valid slug'], warnings: [] });
+            continue;
+        }
+        // One item that cannot be checked is reported as such; the others are still checked.
+        results.push(await validateKnowledgeItem(home, name).catch((error) => ({
+            slug: name,
+            ok: false,
+            errors: [error instanceof KiError ? error.message : `the item cannot be checked (${plainFsReason(error)})`],
+            warnings: [],
+        })));
+    }
+    return results;
+}
