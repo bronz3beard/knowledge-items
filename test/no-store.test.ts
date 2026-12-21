@@ -2,12 +2,13 @@
 // where a person reads it, and create nothing.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { BUILT_CLI, BUILT_MCP_SERVER, childEnv, tempDir } from './helpers.js';
+import { BUILT_CLI, BUILT_MCP_SERVER, childEnv, strayHomeEntries, tempDir } from './helpers.js';
+import { KiService } from '../src/index.js';
 
 function run(home: string, args: string[]): { code: number | null; out: string; err: string } {
   const result = spawnSync(process.execPath, [BUILT_CLI, ...args], { env: childEnv(home), encoding: 'utf8' });
@@ -40,6 +41,34 @@ describe('the command with no store folder', () => {
   });
 });
 
+describe('every call with no store folder', () => {
+  it('the library reads nothing, refuses approve and validate of an item as "not found", and creates nothing', async () => {
+    const home = path.join(tempDir('none'), 'store');
+    const service = new KiService({ home });
+    assert.deepEqual(await service.listKnowledgeItemsReport(), { items: [], skipped: [] });
+    assert.equal(await service.readKnowledgeItem('x'), null);
+    assert.deepEqual(await service.validateAll(), []);
+    await assert.rejects(service.validateKnowledgeItem('x'), /^KiError: Knowledge item "x" was not found\.$/);
+    await assert.rejects(service.setApproval('x', 'human-approved', 'a-person'), /^KiError: Knowledge item "x" was not found\.$/);
+    assert.equal(existsSync(home), false);
+  });
+
+  it('the command exits 1 with "not found" for read, approve and validate of an item, and creates nothing', () => {
+    const home = path.join(tempDir('none'), 'store');
+    const notFound = { code: 1, out: '', err: 'Knowledge item "x" was not found.\n' };
+    assert.deepEqual(run(home, ['read', 'x']), notFound);
+    assert.deepEqual(run(home, ['approve', 'x', '--status', 'human-approved']), notFound);
+    assert.deepEqual(run(home, ['validate', 'x']), notFound);
+    assert.equal(existsSync(home), false);
+  });
+
+  it('the first create makes the store folder', () => {
+    const home = path.join(tempDir('none'), 'store');
+    assert.equal(run(home, ['create', 'first-item', '--summary', 'First']).code, 0);
+    assert.deepEqual(readdirSync(home), ['first-item']);
+  });
+});
+
 describe('the MCP server with no store folder', () => {
   it('lists no items, with no error, and creates nothing', async () => {
     const home = path.join(tempDir('none'), 'store');
@@ -52,5 +81,9 @@ describe('the MCP server with no store folder', () => {
       await client.close();
     }
     assert.equal(existsSync(home), false);
+  });
+
+  it('touched nothing in the home folder but the temp folders of these tests', () => {
+    assert.deepEqual(strayHomeEntries(), []);
   });
 });
