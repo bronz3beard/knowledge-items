@@ -13,6 +13,49 @@ editor and every model.
 - How it is built: [`ARCHITECTURE.md`](./ARCHITECTURE.md). How to check it:
   [`AUDIT.md`](./AUDIT.md).
 
+## What a knowledge item is
+
+A knowledge item is one short note on one topic, saved so that a later
+session can read it. An agent writes it, or you do. It has:
+
+- a slug: its name, such as `database-choice`;
+- a summary: one or two sentences that say what it is about;
+- artifacts: one or more Markdown files that hold the detail;
+- a few facts about it: when it was made and last changed, an optional
+  project tag, tags, where the knowledge came from, and an approval label.
+
+Each item is a folder of plain files. You can open them in any editor.
+
+## Why use them
+
+An agent forgets everything when its session ends. An item keeps what was
+worth learning: a decision and its reason, a finding, a hand-off note. The
+next session, in any editor and with any model, can look at the summaries
+and read the items that matter to its task.
+
+## You do not need any items
+
+Many people who install this have no items, and some never will. That is
+fine.
+
+- **No folder, no items.** Installing the package or starting the MCP server
+  makes no folder. The store folder is made by the first `create`. Until
+  then, `list` shows no items, says on stderr that the folder does not exist
+  yet, and exits with 0.
+- **Nothing happens on its own.** There is no background process. No item is
+  saved unless an agent or a person asks to create one.
+- **Nothing needs an item.** List, read and validate work with no folder and
+  with an empty one. The MCP tool tells the agent that an empty list is
+  normal.
+
+To not use items at all:
+
+- Do not add the MCP server to your editor. Then no agent can make an item.
+- If you added it, remove its `knowledge-items` entry from your client's MCP
+  settings. Your client's own documentation says how.
+- To remove the items too, delete the store folder (see "The store" below).
+  This package writes nothing anywhere else.
+
 ## What belongs in an item
 
 Knowledge items are global: one store, shared by every project on the
@@ -42,6 +85,16 @@ is not set.
 
 A slug must match `^[a-z0-9][a-z0-9-]{0,99}$`: lowercase letters, digits and
 hyphens. Anything else is refused.
+
+To use another folder, set `KI_HOME` to its absolute path before you run the
+command, or in the `env` of the MCP server (see below). A relative path is
+refused:
+
+```text
+KI_HOME must be an absolute path, but it is "ki-demo".
+```
+
+The folder does not have to exist. It is made by the first `create`.
 
 ## Set it up
 
