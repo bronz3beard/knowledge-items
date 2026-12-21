@@ -8,6 +8,7 @@ import { storeIsMissing } from './files.js';
 import { formatKnowledgeItem, noStoreNote, skippedNote } from './format.js';
 import { fileURLToPath } from 'node:url';
 import { deriveProjectName } from './project.js';
+import { notFoundMessage } from './read.js';
 import { KiService } from './store.js';
 import { APPROVAL_STATUSES, KiError, READER_MAX_FILE_BYTES, SLUG_PATTERN } from './types.js';
 import { escapeText, plainFsReason, quoted, safeJson } from './text.js';
@@ -105,7 +106,7 @@ async function callTool(service, { name, args }) {
         }
         case 'read_knowledge_item': {
             const item = await service.readKnowledgeItem(args.slug);
-            return item === null ? line(`Knowledge item "${String(args.slug)}" was not found.`, true) : text(formatKnowledgeItem(item));
+            return item === null ? line(await notFoundMessage(service.home, String(args.slug)), true) : text(formatKnowledgeItem(item));
         }
         case 'create_knowledge_item': {
             // A project name in the arguments is not used. A new item, or one without a project, gets the folder's.

@@ -8,6 +8,7 @@ import { storeIsMissing } from './files.js';
 import { formatKnowledgeItem, noStoreNote, skippedNote } from './format.js';
 import { deriveProjectName } from './project.js';
 import { resolveKiHome } from './paths.js';
+import { notFoundMessage } from './read.js';
 import { KiService } from './store.js';
 import { KiError, type ApprovalStatus, type KiValidation } from './types.js';
 import { escapeText, plainFsReason, quoted, safeJson } from './text.js';
@@ -112,7 +113,7 @@ async function main(argv: string[]): Promise<number> {
     case 'read': {
       const slug = needSlug(positionals);
       const item = await service.readKnowledgeItem(slug);
-      if (item === null) throw new KiError(`Knowledge item "${slug}" was not found.`);
+      if (item === null) throw new KiError(await notFoundMessage(service.home, slug));
       if (values.json) printJson(item);
       else print(formatKnowledgeItem(item));
       return 0;

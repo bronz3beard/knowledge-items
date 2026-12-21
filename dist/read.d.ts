@@ -1,6 +1,8 @@
 import { KiError, type KiListReport, type KnowledgeItem } from './types.js';
 /** What read and approve say for an item folder with no metadata.json, with the two ways to fix it. */
 export declare const noMetadataMessage: (slug: string) => string;
+/** What read, approve and validate say when there is no item of `slug`. With no store folder, they say that too. */
+export declare function notFoundMessage(home: string, slug: string): Promise<string>;
 /** `KiService.listKnowledgeItemsReport` on the store in `home`. A folder that cannot be read as an item is skipped, not fatal. */
 export declare function listKnowledgeItemsReport(home: string, projectName?: string): Promise<KiListReport>;
 /** `KiService.readKnowledgeItem` on the store in `home`. */

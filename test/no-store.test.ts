@@ -17,6 +17,7 @@ function run(home: string, args: string[]): { code: number | null; out: string; 
 
 const noStoreText = (home: string): string => `No knowledge items yet. The store folder ${home} does not exist; the first create makes it, if that folder can be made.`;
 const noStoreLine = (home: string): string => `${noStoreText(home)}\n`;
+const NOT_FOUND = 'Knowledge item "x" was not found (the store folder does not exist yet).';
 
 describe('the command with no store folder', () => {
   it('list prints nothing, says why on stderr, exits 0 and creates nothing', () => {
@@ -43,20 +44,20 @@ describe('the command with no store folder', () => {
 });
 
 describe('every call with no store folder', () => {
-  it('the library reads nothing, refuses approve and validate of an item as "not found", and creates nothing', async () => {
+  it('the library reads nothing, refuses approve and validate of an item as "not found" with no store folder, and creates nothing', async () => {
     const home = path.join(tempDir('none'), 'store');
     const service = new KiService({ home });
     assert.deepEqual(await service.listKnowledgeItemsReport(), { items: [], skipped: [] });
     assert.equal(await service.readKnowledgeItem('x'), null);
     assert.deepEqual(await service.validateAll(), []);
-    await assert.rejects(service.validateKnowledgeItem('x'), /^KiError: Knowledge item "x" was not found\.$/);
-    await assert.rejects(service.setApproval('x', 'human-approved', 'a-person'), /^KiError: Knowledge item "x" was not found\.$/);
+    await assert.rejects(service.validateKnowledgeItem('x'), { name: 'KiError', message: NOT_FOUND });
+    await assert.rejects(service.setApproval('x', 'human-approved', 'a-person'), { name: 'KiError', message: NOT_FOUND });
     assert.equal(existsSync(home), false);
   });
 
-  it('the command exits 1 with "not found" for read, approve and validate of an item, and creates nothing', () => {
+  it('the command exits 1 with "not found" and no store folder for read, approve and validate of an item, and creates nothing', () => {
     const home = path.join(tempDir('none'), 'store');
-    const notFound = { code: 1, out: '', err: 'Knowledge item "x" was not found.\n' };
+    const notFound = { code: 1, out: '', err: `${NOT_FOUND}\n` };
     assert.deepEqual(run(home, ['read', 'x']), notFound);
     assert.deepEqual(run(home, ['approve', 'x', '--status', 'human-approved']), notFound);
     assert.deepEqual(run(home, ['validate', 'x']), notFound);
@@ -85,6 +86,8 @@ describe('the MCP server with no store folder', () => {
         ],
         isError: false,
       });
+      const read = await client.callTool({ name: 'read_knowledge_item', arguments: { slug: 'x' } });
+      assert.deepEqual(read, { content: [{ type: 'text', text: NOT_FOUND }], isError: true });
       // An empty store folder: the list alone.
       mkdirSync(home);
       const empty = await client.callTool({ name: 'list_knowledge_items', arguments: {} });

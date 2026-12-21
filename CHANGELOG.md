@@ -9,7 +9,9 @@ one.
   folder does not exist yet and that the first create makes it, if that
   folder can be made. They still exit with code 0, and stdout (also with
   `--json`) is unchanged. The MCP tool `list_knowledge_items` says the same
-  in a second text; the first text is still the JSON list.
+  in a second text; the first text is still the JSON list. `read`, `approve`
+  and `validate` of one item, and the MCP tool `read_knowledge_item`, add
+  "(the store folder does not exist yet)" to "not found".
 - The MCP server's texts do not show the store's path to the model, as the
   path holds the user's home folder name: they say "the store folder
   (KI_HOME)", and name a lock folder as `".lock-<slug>" in the store folder

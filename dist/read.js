@@ -3,13 +3,17 @@
 // and metadata.json last: a reader may see some new artifacts with the old metadata. See "Limits" in ARCHITECTURE.md.
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
-import { hasCode, lstatIfThere, storeNotAFolder } from './files.js';
+import { hasCode, lstatIfThere, storeIsMissing, storeNotAFolder } from './files.js';
 import { isRecord, parseJson } from './metadata.js';
 import { assertSlug, isValidSlug } from './paths.js';
 import { plainFsReason } from './text.js';
 import { KiError } from './types.js';
 /** What read and approve say for an item folder with no metadata.json, with the two ways to fix it. */
 export const noMetadataMessage = (slug) => `Knowledge item "${slug}" has no metadata.json, so it is not a complete item. Create it again with the same slug to add one, or delete its folder.`;
+/** What read, approve and validate say when there is no item of `slug`. With no store folder, they say that too. */
+export async function notFoundMessage(home, slug) {
+    return `Knowledge item "${slug}" was not found${(await storeIsMissing(home)) ? ' (the store folder does not exist yet)' : ''}.`;
+}
 /** `KiService.listKnowledgeItemsReport` on the store in `home`. A folder that cannot be read as an item is skipped, not fatal. */
 export async function listKnowledgeItemsReport(home, projectName) {
     const items = [];

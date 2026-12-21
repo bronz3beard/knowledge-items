@@ -25,7 +25,7 @@ export async function validateKnowledgeItem(home, slug) {
     const done = () => ({ slug, ok: errors.length === 0, errors, warnings });
     const item = await lstatIfThere(itemDir, 'The store folder');
     if (item === undefined)
-        throw (await storeNotAFolder(home)) ?? new KiError(`Knowledge item "${slug}" was not found.`);
+        throw (await storeNotAFolder(home)) ?? new KiError(await read.notFoundMessage(home, slug));
     const inStore = (await fs.readdir(home)).sort();
     for (const name of inStore.filter((entry) => entry.startsWith(`${KEPT_PREFIX}${slug}.`))) {
         errors.push(`an update failed half-way and the item may be partly updated: the old copies are in ${name} in the store folder. Compare them with the item, then delete that folder`);
