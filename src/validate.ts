@@ -89,7 +89,7 @@ export async function validateKnowledgeItem(home: string, slug: string): Promise
   }
   const artifactsDir = path.join(itemDir, 'artifacts');
   const art = await fs.lstat(artifactsDir).catch(() => undefined);
-  if (art !== undefined && !art.isDirectory()) errors.push(art.isSymbolicLink() ? 'artifacts is a link, not a folder' : 'artifacts is not a folder');
+  if (art !== undefined && !art.isDirectory()) errors.push(wrongEntry({ what: 'artifacts', entry: art, kind: 'folder', inside: "the item's folder" }));
   const entries = art?.isDirectory()
     ? await fs.readdir(artifactsDir, { withFileTypes: true }).catch((error: unknown) => {
         errors.push(`artifacts cannot be read (${plainFsReason(error)})`);
@@ -99,7 +99,7 @@ export async function validateKnowledgeItem(home: string, slug: string): Promise
   if (entries !== undefined) {
     let markdownFiles = 0;
     for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
-      if (!entry.isFile()) errors.push(`artifacts/${entry.name} is not a regular file`);
+      if (!entry.isFile()) errors.push(wrongEntry({ what: `artifacts/${entry.name}`, entry, kind: 'regular file', inside: 'the artifacts folder' }));
       else if (!entry.name.endsWith('.md')) warnings.push(`artifacts/${entry.name} does not end in .md: a reader that takes only .md files will skip it`);
       else {
         markdownFiles += 1;

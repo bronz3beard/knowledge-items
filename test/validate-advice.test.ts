@@ -54,4 +54,35 @@ describe('validate says how to fix a link or an entry of the wrong kind', () => 
     await service.upsertKnowledgeItem({ slug: 'x', summary: 's', artifacts: [] });
     assert.deepEqual(await errorsOf(service), []);
   });
+
+  it('artifacts is a link, then a file: each fix makes the item valid', async () => {
+    const { service, item, outside } = await storeWithItem();
+    const artifacts = path.join(item, 'artifacts');
+    renameSync(artifacts, path.join(outside, 'artifacts'));
+    symlinkSync(path.join(outside, 'artifacts'), artifacts);
+    assert.deepEqual(await errorsOf(service), [`artifacts is a link, not a folder. ${LINK_TO_FOLDER}`]);
+    unlinkSync(artifacts);
+    renameSync(path.join(outside, 'artifacts'), artifacts);
+    assert.deepEqual(await errorsOf(service), []);
+    rmSync(artifacts, { recursive: true });
+    writeFileSync(artifacts, 'x');
+    assert.deepEqual(await errorsOf(service), ["artifacts is not a folder. Move it out of the item's folder, or delete it"]);
+    rmSync(artifacts);
+    assert.deepEqual(await errorsOf(service), []);
+  });
+
+  it('an artifact is a link, then a folder: each fix makes the item valid', async () => {
+    const { service, item, outside } = await storeWithItem();
+    const artifact = path.join(item, 'artifacts', 'a.md');
+    renameSync(artifact, path.join(outside, 'a.md'));
+    symlinkSync(path.join(outside, 'a.md'), artifact);
+    assert.deepEqual(await errorsOf(service), [`artifacts/a.md is a link, not a regular file. ${LINK_TO_FILE}`]);
+    unlinkSync(artifact);
+    renameSync(path.join(outside, 'a.md'), artifact);
+    assert.deepEqual(await errorsOf(service), []);
+    mkdirSync(path.join(item, 'artifacts', 'sub'));
+    assert.deepEqual(await errorsOf(service), ['artifacts/sub is not a regular file. Move it out of the artifacts folder, or delete it']);
+    rmSync(path.join(item, 'artifacts', 'sub'), { recursive: true });
+    assert.deepEqual(await errorsOf(service), []);
+  });
 });
