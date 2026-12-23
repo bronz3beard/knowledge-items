@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0](https://github.com/bronz3beard/knowledge-items/compare/v1.1.0...v1.2.0) (2026-12-23)
+
+
+### Features
+
+* enhance package.json description and add keywords, homepage, and bugs section ([4af8537](https://github.com/bronz3beard/knowledge-items/commit/4af8537d52ae13725777f514d0edffb4ae2d979e))
+
 ## [1.1.0](https://github.com/bronz3beard/knowledge-items/compare/v1.0.0...v1.1.0) (2026-12-23)
 
 
