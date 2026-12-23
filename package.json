@@ -3,7 +3,6 @@
   "version": "1.0.0",
   "description": "A plain-folder store for knowledge items that agents write and read, with a library, a CLI and a small MCP server.",
   "license": "MIT",
-  "private": true,
   "repository": {
     "type": "git",
     "url": "git+https://github.com/bronz3beard/knowledge-items.git"

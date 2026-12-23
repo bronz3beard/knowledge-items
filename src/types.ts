@@ -48,6 +48,8 @@ export interface KiApproval {
   by?: string;
   /** Set with `human-approved`: the `contentHash` of the content that was approved. */
   approvedHash?: string;
+  /** Why it was set, as the person wrote it (the `note:` line of a review). Never an empty string. */
+  note?: string;
 }
 
 /** metadata.json. Fields this library does not know are kept as they are. */

@@ -77,6 +77,14 @@ export class KiService {
     async setApproval(slug, status, by) {
         return approve.setApproval(this.ctx, { slug, status, by });
     }
+    /**
+     * As `setApproval`, with an optional `note`, but only when the item is still what the person was shown: the same
+     * `contentHash` and `updatedAt` as `seen`. Checked under the item's lock; otherwise nothing is written. The
+     * command line's review uses it.
+     */
+    async setApprovalIfUnchanged(input) {
+        return approve.setApproval(this.ctx, input);
+    }
     /** The saved versions of an item, newest first. Throws when there is no such item. */
     async listHistory(slug) {
         assertSlug(slug);

@@ -36,7 +36,7 @@ describe('format v1: spec, schema and code agree', () => {
     for (const field of ['summary', 'projectName', 'updatedAt', 'tags', 'decision', 'approval']) {
       assert.ok(schema.properties[field], `${field} is described`);
     }
-    assert.deepEqual(Object.keys(schema.properties.approval?.properties ?? {}).sort(), ['approvedHash', 'by', 'status', 'timestamp']);
+    assert.deepEqual(Object.keys(schema.properties.approval?.properties ?? {}).sort(), ['approvedHash', 'by', 'note', 'status', 'timestamp']);
     assert.deepEqual(schema.properties.approval?.required, ['status']);
   });
 

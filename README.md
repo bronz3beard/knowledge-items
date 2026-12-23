@@ -46,7 +46,7 @@ fine.
   saved unless an agent or a person asks to create one.
 - **Nothing needs an item.** `list` and `validate` work with no folder and
   with an empty one: they show no items and exit with 0, and with no folder
-  they say so on stderr. `read` and `approve` say that the item is not found
+  they say so on stderr. `read`, `approve` and `review` say that the item is not found
   and that the store folder does not exist yet. The MCP tool tells the agent
   that an empty list is normal.
 
@@ -159,7 +159,9 @@ npm ci --omit=dev
 ```
 
 The compiled files are already in `dist/`, so there is no build step. Below,
-`/path/to/knowledge-items` stands for the folder you cloned into.
+`/path/to/knowledge-items` stands for the folder you cloned into. The same
+files are on npm (`npm install knowledge-items`, see "The library"), where
+the folder is `node_modules/knowledge-items`.
 
 ## A first item, step by step
 
@@ -256,6 +258,60 @@ can choose to trust only `human-approved` ones. An approval is for the text
 that was read: when the summary or an artifact changes later, the item is a
 `draft` again. The MCP server offers no approve tool unless you start it with
 `--allow-approve`: see "Approval is a label, not a lock" below.
+
+### Approving in your editor
+
+If you would rather read the item and decide in your own editor than answer
+a prompt, use `review`:
+
+```bash
+ki review database-choice --by "Sam"
+```
+
+It writes a review file in a new private temp folder (readable only by you,
+never inside the store) and opens it in your editor. The file starts with
+the decision block, then shows the item: its slug, approval status, project,
+tags, `updatedAt` and whether its files match `contentHash`, its summary, the
+list of its artifacts, and their text up to 64 KB in all. Artifacts past
+that are named as left out; read them with `ki read`.
+
+```text
+decision: pending
+note:
+```
+
+Change `pending` to `approve` or `reject`, write a note if you like, save the
+file and close the editor. Letter case and spaces around the words do not
+matter. Only these two lines, above the item, are read: editing the summary
+or the artifacts in the file changes nothing in the store, and a line in an
+artifact that says `decision:` is never taken as yours.
+
+- `approve` sets `human-approved`, exactly as `approve` does: it records the
+  hash of the content you read as `approvedHash` and holds the item's lock.
+- `reject` sets `rejected`.
+- `pending`, an empty decision, or a file you did not change changes
+  nothing, and the command says so.
+- Any other value is refused with the allowed values, and nothing changes.
+- The note is stored as `approval.note`; `ki read` shows it.
+
+`approve` and `reject` are refused when the item changed after the file was
+written (another write, or another approval), and when its files do not
+match `contentHash`. The temp folder is removed afterwards, also when the
+command fails or is stopped with Ctrl-C, `SIGTERM` or `SIGHUP`. A forced
+stop (`SIGKILL`) or a power cut can leave it in your system's temp folder,
+readable only by you.
+
+The editor is `$VISUAL`, else `$EDITOR`, else the system's default app for
+the file (`open` on macOS, `xdg-open` on Linux, `start` on Windows). The
+command waits until the editor closes. A window editor returns at once
+unless you give it its wait flag, so set it with that flag, for example
+`EDITOR="code --wait"` or `EDITOR="subl -w"`. The system's default app cannot
+be waited for: the command then asks you to save the file and press Enter.
+
+`review` follows the same rule as `approve`: it runs only when its input and
+its output are a terminal, and no option turns that off. Like `approve`, this
+stops accidents and runs that nobody is watching, not a determined agent with
+shell access. It is a label, not a lock. The MCP server has no review tool.
 
 ## Deleting an item
 
@@ -403,10 +459,12 @@ Two doors to `human-approved` are narrowed by default:
   `--allow-approve`. Leave that flag out of every client a model drives. An
   agent that only has the MCP tools cannot approve.
 - The command line's `approve` runs only when both its input and its output
-  are a terminal, and only after you type the slug. There is no flag to get
-  round it. This stops accidents, scripts and CI jobs. It does not stop a
+  are a terminal, and only after you type the slug. `review` has the same
+  terminal rule and waits for your editor. There is no flag to get round
+  either. This stops accidents, scripts and CI jobs. It does not stop a
   determined agent with shell access: `script`, `expect` or tmux give a
-  program a terminal, and the agent can type the slug.
+  program a terminal, the agent can type the slug, and it can set `EDITOR`
+  to a program that writes the decision.
 
 The limit that remains: anything that can write the store folder can edit
 its files, `metadata.json` included, and so can write `human-approved` by
@@ -444,6 +502,7 @@ node dist/cli.js list [--query <words>] [--tag <tag>]... [--project <name>] [--l
 node dist/cli.js read <slug> [--json]
 node dist/cli.js create <slug> --summary "..." [--project <name>] --artifact notes.md [--tag <tag>] [--supersedes <slug>]... [--json]
 node dist/cli.js approve <slug> --status human-approved [--by <who>] [--json]
+node dist/cli.js review <slug> [--by <who>] [--json]
 node dist/cli.js history <slug> [--json]
 node dist/cli.js restore <slug> <version> [--json]
 node dist/cli.js validate [<slug>] [--stale-days <n>] [--json]
@@ -462,6 +521,10 @@ node dist/cli.js --help
   human-approved item, when the superseder is itself human-approved and
   unchanged. Otherwise both are listed, and a line on stderr names the items
   listed although superseded.
+- `review` approves or rejects an item by a decision line you edit in your
+  editor; see "Approving in your editor" above. With `--json` it prints
+  `{ "slug", "decision", "fileChanged", "status" }`; `status` only when the
+  approval was changed.
 - `create` of a new item that looks like existing ones (half or more of the
   words of their slugs and summaries are shared) still creates it, and says
   on stderr which items it looks like.
@@ -500,8 +563,13 @@ command line was wrong.
 
 ## The library
 
-Add it to a project as a git dependency. Nothing is published to the npm
-registry.
+Add it to a project from npm:
+
+```bash
+npm install knowledge-items
+```
+
+Or, as an alternative, straight from GitHub at a release tag:
 
 ```bash
 npm install github:bronz3beard/knowledge-items#v1.0.0
@@ -519,6 +587,8 @@ await items.upsertKnowledgeItem({
   artifacts: [{ name: 'decision.md', content: '# Database choice\n...' }],
 });
 await items.setApproval('database-choice', 'human-approved', 'project-lead');
+// Only when the item is still what the person read; review uses it:
+// await items.setApprovalIfUnchanged({ slug, status, by, note, seen: { contentHash, updatedAt } });
 
 await items.listKnowledgeItems({ projectName: 'my-project' });
 await items.listKnowledgeItemsReport({ query: 'database', tags: ['architecture'], limit: 20 }); // { items, total, nextOffset, skipped }
@@ -595,6 +665,20 @@ from `package.json` at run time, so `dist/` needs no rebuild for a release.
 
 The repository needs one setting: Settings, Actions, General, "Allow GitHub
 Actions to create and approve pull requests".
+
+Merging a release pull request also publishes that release to npm: the
+workflow's `publish` job checks out the release tag, runs `npm ci` and
+`npm run verify`, and runs `npm publish`. It uses npm's trusted publishing:
+npm accepts a short-lived token that GitHub gives this workflow, so no npm
+token is stored in the repository. Trusted publishing needs npm 11.5.1 or
+later; the Node 26 that `.nvmrc` names comes with a newer one, and the job
+checks.
+
+Trusted publishing is set up once, after the first publish by hand: on
+npmjs.com, open the `knowledge-items` package, then Settings, then Trusted
+publishing, then GitHub Actions. Enter the owner `bronz3beard`, the
+repository `knowledge-items` and the workflow file `release-please.yml`.
+Until that is done, the `publish` job fails and nothing is published.
 
 A pull request that the workflow opens with its own `GITHUB_TOKEN` starts no
 other workflow, so CI does not run on the release pull request. Two ways

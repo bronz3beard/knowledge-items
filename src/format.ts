@@ -8,7 +8,7 @@ function fenceFor(content: string): string {
 }
 
 /** A value on one line: "-" when it is not set, and JSON when a hand-written file holds something that is not text. */
-const shown = (value: unknown): string => oneLine(value === undefined || value === null ? '-' : typeof value === 'string' ? value : JSON.stringify(value));
+export const shown = (value: unknown): string => oneLine(value === undefined || value === null ? '-' : typeof value === 'string' ? value : JSON.stringify(value));
 
 /**
  * One line when a list passed over folders that are not items; undefined when it passed over none. The package is
@@ -69,6 +69,7 @@ export function formatKnowledgeItem(item: KnowledgeItem): string {
   if (metadata.approval?.status) {
     const stale = item.approvalStale ? ' (stale: the content changed after it was approved, so it is not approved)' : '';
     text += `Approval: ${shown(metadata.approval.status)}${metadata.approval.by ? ` by ${shown(metadata.approval.by)}` : ''}${stale}\n`;
+    if (metadata.approval.note) text += `Approval note: ${shown(metadata.approval.note)}\n`;
   }
   if (item.supersededBy !== undefined && item.supersededBy.length > 0) text += `Superseded by: ${item.supersededBy.map(shown).join(', ')}\n`;
   if (item.integrity === 'mismatch') text += `${mismatchWarning(item.slug)}\n`;

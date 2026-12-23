@@ -57,6 +57,11 @@
           "type": "string",
           "pattern": "^sha256:[0-9a-f]{64}$",
           "description": "Set with human-approved: the contentHash of the content that was approved. When the content no longer matches it, the item is not treated as approved."
+        },
+        "note": {
+          "type": "string",
+          "minLength": 1,
+          "description": "Why the status was set, as the person wrote it."
         }
       }
     },

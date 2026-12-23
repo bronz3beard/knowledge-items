@@ -4,11 +4,16 @@
 // store folder: see "Approval is a label, not a lock" in README.md.
 import { createInterface } from 'node:readline/promises';
 import { KiError } from './types.js';
-/** Throws unless both streams are a terminal. */
-export function assertTerminal(streams) {
+/** What each command that needs a person does once it runs, for the refusal. */
+const ASKS = {
+    approve: 'it asks you to type the slug of the item',
+    review: 'it opens the item in your editor',
+};
+/** Throws unless both streams are a terminal. The review command follows the same rule. */
+export function assertTerminal(streams, command) {
     if (streams.stdin.isTTY === true && streams.stdout.isTTY === true)
         return;
-    throw new KiError('approve needs a person at a terminal: stdin and stdout must both be a terminal. Run it yourself in a terminal; it asks you to type the slug of the item. No option turns this off.');
+    throw new KiError(`${command} needs a person at a terminal: stdin and stdout must both be a terminal. Run it yourself in a terminal; ${ASKS[command]}. No option turns this off.`);
 }
 /** Asks the person to type the slug, and says whether they did. Spaces around the answer do not count. */
 export async function confirmBySlug(o) {

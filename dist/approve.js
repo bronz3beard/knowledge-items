@@ -9,10 +9,13 @@ import { assertSlug } from './paths.js';
 import * as read from './read.js';
 import { KiError } from './types.js';
 import * as write from './write.js';
-/** `KiService.setApproval`. The record is replaced whole, `updatedAt` is set, and every other field is kept. */
-export async function setApproval(ctx, { slug, status, by }) {
+/**
+ * `KiService.setApproval` and `setApprovalIfUnchanged`. The record is replaced whole, `updatedAt` is set, and every
+ * other field is kept. With `seen`, the item must still be what was shown, checked under the lock.
+ */
+export async function setApproval(ctx, { slug, status, by, note, seen }) {
     assertSlug(slug);
-    const approval = cleanApproval({ status, by });
+    const approval = cleanApproval({ status, by, note });
     const notFound = async () => (await read.whyNoItem(ctx.home, slug)) ?? new KiError(await read.notFoundMessage(ctx.home, slug));
     // Looked up before the lock too: without an item there may be no store folder to hold a lock.
     if ((await read.readMetadata(ctx.home, slug)) === undefined)
@@ -27,8 +30,11 @@ export async function setApproval(ctx, { slug, status, by }) {
         if (actual !== undefined && typeof existing.contentHash === 'string' && existing.contentHash !== actual) {
             throw new KiError(`"${slug}" was not changed: its summary or artifacts do not match its contentHash, so nobody can tell what would be approved. Run the validate command of the knowledge-items command line first.`);
         }
+        if (seen !== undefined && (seen.updatedAt !== existing.updatedAt || (actual !== undefined && seen.contentHash !== actual))) {
+            throw new KiError(`"${slug}" was not changed: it changed after the review file was written, so it is not what you read. Run review again.`);
+        }
         const now = ctx.now().toISOString();
-        const record = { status: approval.status, by: approval.by, timestamp: now, ...(approval.status === 'human-approved' && actual !== undefined ? { approvedHash: actual } : {}) };
+        const record = { status: approval.status, by: approval.by, timestamp: now, note: approval.note, ...(approval.status === 'human-approved' && actual !== undefined ? { approvedHash: actual } : {}) };
         const metadata = { ...existing, ...(actual !== undefined ? { contentHash: actual } : {}), approval: record, updatedAt: now };
         // The same rule as an update: never write what validate rejects.
         const problems = validateMetadata(metadata).errors;

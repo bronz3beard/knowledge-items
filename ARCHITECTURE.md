@@ -30,7 +30,7 @@ flowchart LR
 | Store      | `KI_HOME`            | One folder per item. Default `~/.knowledge-items`. It need not exist: with no folder, every reader sees an empty store, and the first create makes it. A file or a link to nothing at its path is reported by every call as "not a folder", and a file above it as "a part of its path is a file". `KI_HOME` is read by each call, not when a `KiService` is made: a bad value fails that call only, with a `KiHomeError` (a kind of `KiError`). |
 | Library    | `src/store.ts` and the files below it | List (one page, with search and filters), read, create or update, approve, history and restore, validate. Checks every slug. See "Inside the library". |
 | Copy       | `src/copy.ts`        | Copies items from folders the caller names into the store. One bad entry is reported and skipped, never fatal. Makes the store folder only when it has an item to copy; a store folder that cannot be made stops the run with an error that says why. A store item with other files is `storeNewer` when its `updatedAt` is later than the old copy's (changed since the copy), else a conflict. Each run first removes the temp folders a stopped copy or create left (see "What a crash leaves"). |
-| CLI        | `src/cli.ts`         | The library's calls as commands, with `--json`. `approve` runs only at a terminal and asks for the slug (`src/confirm.ts`). |
+| CLI        | `src/cli.ts`         | The library's calls as commands, with `--json`. `approve` runs only at a terminal and asks for the slug (`src/confirm.ts`). `review` (`src/review.ts`), at a terminal too, writes the item to a private temp file outside the store, opens it in the person's editor and reads back one decision line; approve and reject go through `setApprovalIfUnchanged`. |
 | MCP server | `src/mcp-server.ts`  | The library's calls as three MCP tools, over stdio: list, read and create. A fourth, approve, only when it is started with `--allow-approve`. Its texts never hold the store's path, which holds the user's home folder name: they say "the store folder (KI_HOME)", and name a lock folder as `".lock-<slug>" in the store folder (KI_HOME)` (`KiError.withoutPath`). The command line shows the path. |
 
 ## Inside the library
@@ -93,7 +93,7 @@ out.
 | `write.ts`     | Create or update one item under its lock, with the undo. Stores `contentHash`; saves the old version first. |
 | `history.ts`   | Save the item as it is into `<slug>/.history/<version>/` and keep the last five. |
 | `restore.ts`   | Put a saved version back under the item's lock, as a draft.                 |
-| `approve.ts`   | Set the approval of one item under its lock, with `write.ts`'s safe write. A `human-approved` record holds `approvedHash`. |
+| `approve.ts`   | Set the approval of one item under its lock, with `write.ts`'s safe write. A `human-approved` record holds `approvedHash`. For `review`, it first checks that the item still has the `contentHash` and `updatedAt` the person was shown. |
 | `item-lock.ts` | Takes an item's lock around a write and turns lock errors into messages.    |
 | `lock.ts`      | The lock folder itself: take it, wait, give it back, clear a dead one.      |
 | `validate.ts`  | Checks items and reports what a crash left in the store.                    |
@@ -367,9 +367,11 @@ clearing every writer takes the lock the normal way.
 
 - **Approval is guarded, not protected.** The MCP server offers no approve
   tool without `--allow-approve`, and the command line approves only at a
-  terminal after the slug is typed, with no flag to skip that. That stops
-  accidents, scripts and CI jobs, not a determined agent with shell access:
-  `script`, `expect` or tmux give a program a terminal. The library's
+  terminal, after the slug is typed (`approve`) or in the person's editor
+  (`review`), with no flag to skip that. The MCP server has no review tool.
+  That stops accidents, scripts and CI jobs, not a determined agent with
+  shell access: `script`, `expect` or tmux give a program a terminal, and
+  `EDITOR` can name a program that writes the decision. The library's
   `setApproval` does what its caller says. Anything that can write the store
   folder can edit `metadata.json` by hand, and no local tool can prevent
   that. The hashes make such an edit visible: content that no longer matches

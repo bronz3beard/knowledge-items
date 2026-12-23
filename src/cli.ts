@@ -10,6 +10,7 @@ import { formatKnowledgeItem, mismatchNote, noStoreNote, similarNote, skippedNot
 import { deriveProjectName } from './project.js';
 import { assertSlug, resolveKiHome } from './paths.js';
 import { notFoundMessage } from './read.js';
+import { reviewItem } from './review.js';
 import { KiService } from './store.js';
 import { KiError, type ApprovalStatus, type KiValidation } from './types.js';
 import { escapeText, plainFsReason, quoted, safeJson } from './text.js';
@@ -32,6 +33,8 @@ Commands:
          [--supersedes <slug>]...           an item this one replaces (repeatable)
   approve <slug> --status <status>        Set the approval state: draft, human-approved or rejected.
           [--by <who>]                      Only at a terminal: it asks you to type the slug.
+  review <slug> [--by <who>]              Approve or reject by editing a review file in your editor
+                                          (VISUAL, else EDITOR, else the system default). Only at a terminal.
   history <slug>                          List the saved earlier versions of an item, newest first
   restore <slug> <version>                Put a saved version back; its approval becomes draft
   validate [<slug>] [--stale-days <n>]    Check one item, or every item; an item not updated in
@@ -185,7 +188,7 @@ async function main(argv: string[]): Promise<number> {
       const slug = needSlug(positionals);
       if (values.status === undefined) throw new UsageError('"approve" needs --status <draft|human-approved|rejected>.');
       // A person, not a program: a terminal on both ends, and the slug typed by hand.
-      assertTerminal(process);
+      assertTerminal(process, 'approve');
       assertSlug(slug);
       if (!(await confirmBySlug({ slug, status: escapeText(values.status), input: process.stdin, output: process.stderr }))) {
         throw new KiError(`What was typed is not "${slug}", so the approval was not changed.`);
@@ -193,6 +196,16 @@ async function main(argv: string[]): Promise<number> {
       await service.setApproval(slug, values.status as ApprovalStatus, values.by);
       if (values.json) printJson({ slug, status: values.status });
       else print(escapeText(`Approval of ${slug} is now ${values.status}.`));
+      return 0;
+    }
+    case 'review': {
+      const slug = needSlug(positionals);
+      // A person, not a program: a terminal on both ends, checked before anything is written or opened.
+      const outcome = await reviewItem({ service, slug, by: values.by, env: process.env, terminal: process, messages: process.stderr });
+      if (values.json) printJson({ slug, ...outcome });
+      else if (outcome.status !== undefined) print(escapeText(`Approval of ${slug} is now ${outcome.status}.`));
+      else if (outcome.fileChanged) print('The decision is pending, so nothing was changed.');
+      else print('The review file was not changed, so nothing was changed. If your editor returned at once, give it its wait flag, such as "code --wait" or "subl -w".');
       return 0;
     }
     case 'history': {
