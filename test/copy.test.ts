@@ -140,6 +140,27 @@ describe('copying items from old roots', () => {
     assert.deepEqual(snapshot(home), before);
   });
 
+  it("ignores Antigravity's timestamps.json, which records when an item was opened, not what it says", async () => {
+    const base = tempDir('old');
+    const [first, second] = [path.join(base, 'a', 'knowledge'), path.join(base, 'b', 'knowledge')];
+    const opened = (at: string): string => JSON.stringify({ created: '2025-05-06T07:08:09Z', accessed: at });
+    for (const root of [first, second]) {
+      writeOldItem(root, 'alpha', { metadata: complete('Alpha'), artifacts: { 'a.md': 'alpha text' } });
+      writeOldItem(root, 'gamma', { metadata: complete('Gamma'), artifacts: { 'g.md': 'gamma text' } });
+    }
+    writeFileSync(path.join(first, 'alpha', 'timestamps.json'), opened('2025-06-24T09:58:13Z'));
+    writeFileSync(path.join(second, 'alpha', 'timestamps.json'), opened('2025-09-11T10:31:44Z'));
+    writeFileSync(path.join(second, 'gamma', 'timestamps.json'), opened('2025-09-11T10:31:44Z'));
+    // A real difference is still named.
+    writeOldItem(second, 'delta', { metadata: complete('Delta'), artifacts: { 'd.md': 'new text' } });
+    writeOldItem(first, 'delta', { metadata: complete('Delta'), artifacts: { 'd.md': 'old text' } });
+    const home = tempDir('store');
+    const report = await copyItemsFromRoots({ roots: [first, second], home });
+    assert.deepEqual(report.copied, ['alpha', 'delta', 'gamma']);
+    assert.deepEqual(report.present, ['alpha', 'gamma']);
+    assert.deepEqual(report.conflicts, ['delta']);
+  });
+
   it('two runs at once leave one complete copy of each item', async () => {
     const { roots, first } = threeOldRoots();
     for (let i = 0; i < 20; i++) {
