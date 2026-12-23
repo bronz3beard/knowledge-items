@@ -1,6 +1,6 @@
 {
   "name": "knowledge-items",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "A plain-folder store for knowledge items that agents write and read, with a library, a CLI and a small MCP server.",
   "license": "MIT",
   "repository": {

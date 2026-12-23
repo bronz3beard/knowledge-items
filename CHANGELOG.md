@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.1.0](https://github.com/bronz3beard/knowledge-items/compare/v1.0.0...v1.1.0) (2026-12-23)
+
+
+### Features
+
+* **cli:** add review command to approve or reject an item in your editor; publish releases to npm ([#1](https://github.com/bronz3beard/knowledge-items/issues/1)) ([22b18d0](https://github.com/bronz3beard/knowledge-items/commit/22b18d00ce6f50d15463ba1a0e0f14edc83ada1d))
+
 ## 1.0.0
 
 First release.
