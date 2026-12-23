@@ -1,8 +1,30 @@
 {
   "name": "knowledge-items",
   "version": "1.1.0",
-  "description": "A plain-folder store for knowledge items that agents write and read, with a library, a CLI and a small MCP server.",
+  "description": "A plain-folder knowledge store for AI coding agents: library, CLI and MCP server, with content hashes, human approval, history and search.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-agents",
+    "coding-agents",
+    "agent-memory",
+    "knowledge-base",
+    "knowledge-management",
+    "llm",
+    "claude-code",
+    "cursor",
+    "codex",
+    "gemini-cli",
+    "context-engineering",
+    "local-first",
+    "cli"
+  ],
   "license": "MIT",
+  "homepage": "https://github.com/bronz3beard/knowledge-items#readme",
+  "bugs": {
+    "url": "https://github.com/bronz3beard/knowledge-items/issues"
+  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/bronz3beard/knowledge-items.git"
