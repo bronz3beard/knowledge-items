@@ -66,9 +66,22 @@ async function contents(dir: string): Promise<{ files: string[]; links: string[]
   return { files: files.sort(), links: links.sort(), others: others.sort() };
 }
 
-/** True when the two folders hold the same regular files with the same bytes. Only regular files are ever copied. */
+/**
+ * Antigravity's record of when an item was created and last opened. It changes when an item is only read, so it is
+ * copied but never compared: else every item opened since its copy would be named as a conflict.
+ */
+const OPENED_FILE = 'timestamps.json';
+
+/**
+ * True when the two folders hold the same regular files with the same bytes, `OPENED_FILE` aside. Only regular files
+ * are ever copied.
+ */
 async function sameFiles(source: string, target: string): Promise<boolean> {
-  const [a, b] = await Promise.all([contents(source), contents(target)]);
+  const compared = async (folder: string): Promise<{ files: string[] }> => {
+    const { files } = await contents(folder);
+    return { files: files.filter((file) => file !== OPENED_FILE) };
+  };
+  const [a, b] = await Promise.all([compared(source), compared(target)]);
   if (a.files.length !== b.files.length || a.files.some((file, i) => file !== b.files[i])) return false;
   for (const file of a.files) {
     const [x, y] = await Promise.all([fs.readFile(path.join(source, file)), fs.readFile(path.join(target, file))]);
