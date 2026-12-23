@@ -10,12 +10,12 @@
 //   - an approval is kept only when approval.status is "human-approved" (and approval.by, when present, is not empty);
 //   - a decision is kept only as { answer, by: "owner", on }.
 // It reads nothing else in an item's folder, so `.history/` is invisible to it, and it ignores fields it does not
-// know, such as contentHash, approval.approvedHash and supersedes.
+// know, such as contentHash, approval.approvedHash, approval.note and supersedes.
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { FIXTURE_STORE, tempDir } from './helpers.js';
+import { FIXTURE_STORE, readJson, tempDir } from './helpers.js';
 import { KiService, SLUG_PATTERN } from '../src/index.js';
 
 const READER_SLUG = /^[a-z0-9][a-z0-9-]{0,99}$/;
@@ -138,6 +138,17 @@ describe('a strict outside reader', () => {
         artifacts: ['checklist.md'],
       },
     ]);
+  });
+
+  it('keeps the approved fixture that has an approval.note, and this library reads it with its note', async () => {
+    const approval = (readJson(path.join(FIXTURE_STORE, 'database-choice', 'metadata.json')).approval ?? {}) as Record<string, unknown>;
+    assert.equal(approval.note, 'Checked against the load test results', 'the fixture carries a note');
+    const kept = strictRead(FIXTURE_STORE, 'example-project').items.find((item) => item.slug === 'database-choice');
+    assert.deepEqual(kept?.approval, { by: 'project-lead' });
+    const item = await new KiService({ home: FIXTURE_STORE }).readKnowledgeItem('database-choice');
+    assert.equal(item?.metadata.approval?.status, 'human-approved');
+    assert.equal(item?.metadata.approval?.note, 'Checked against the load test results');
+    assert.equal(item?.integrity, undefined);
   });
 
   it('sees regular folders and files in a store this library wrote, through every kind of write', async () => {

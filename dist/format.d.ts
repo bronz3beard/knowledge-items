@@ -1,4 +1,6 @@
 import type { KnowledgeItem } from './types.js';
+/** A value on one line: "-" when it is not set, and JSON when a hand-written file holds something that is not text. */
+export declare const shown: (value: unknown) => string;
 /**
  * One line when a list passed over folders that are not items; undefined when it passed over none. The package is
  * not on PATH and the MCP server has no validate tool, so the line names the command line, and for `mcp` it says

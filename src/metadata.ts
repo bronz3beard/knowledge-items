@@ -36,18 +36,19 @@ export function refusal(o: { slug: string; problems: string[]; call: 'update' | 
   return `"${o.slug}" was not changed, because its metadata.json holds values this call does not replace. ${sentences.join(' ')}`;
 }
 
-/** The approval record as it is stored: status, by and timestamp only, each of the right type. */
+/** The approval record as it is stored: status, by, timestamp and note only, each of the right type. */
 export function cleanApproval(approval: unknown): KiApproval {
   if (!isRecord(approval) || !APPROVAL_STATUSES.includes(approval.status as ApprovalStatus)) {
     const shown = quoted(isRecord(approval) ? approval.status : approval);
     throw new KiError(`Not a valid approval status: ${shown}. Use ${APPROVAL_STATUSES.slice(0, -1).join(', ')} or ${APPROVAL_STATUSES.at(-1)}.`);
   }
-  for (const field of ['by', 'timestamp'] as const) {
+  for (const field of ['by', 'timestamp', 'note'] as const) {
     if (approval[field] !== undefined && typeof approval[field] !== 'string') throw new KiError(`approval.${field} must be a string.`);
   }
   // An empty "by" means "not given": a reader that wants a name must never see "".
   const by = typeof approval.by === 'string' && approval.by.trim() !== '' ? approval.by : undefined;
-  return { status: approval.status as ApprovalStatus, by, timestamp: approval.timestamp as string | undefined };
+  const note = typeof approval.note === 'string' && approval.note.trim() !== '' ? approval.note : undefined;
+  return { status: approval.status as ApprovalStatus, by, timestamp: approval.timestamp as string | undefined, ...(note !== undefined ? { note } : {}) };
 }
 
 /**
@@ -129,6 +130,7 @@ export function validateMetadata(value: unknown): MetadataCheck {
       if (!APPROVAL_STATUSES.includes(approval.status as ApprovalStatus)) errors.push(`approval.status must be ${APPROVAL_STATUSES.slice(0, -1).join(', ')} or ${APPROVAL_STATUSES.at(-1)}`);
       if (approval.by !== undefined && (typeof approval.by !== 'string' || approval.by === '')) errors.push('approval.by must be a non-empty string');
       if (approval.timestamp !== undefined && typeof approval.timestamp !== 'string') errors.push('approval.timestamp must be a string');
+      if (approval.note !== undefined && (typeof approval.note !== 'string' || approval.note === '')) errors.push('approval.note must be a non-empty string');
       if (approval.approvedHash !== undefined && !(typeof approval.approvedHash === 'string' && HASH_PATTERN.test(approval.approvedHash))) {
         errors.push('approval.approvedHash must be "sha256:" and 64 lowercase hex digits');
       }

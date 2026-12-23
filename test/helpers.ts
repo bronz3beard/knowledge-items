@@ -16,6 +16,8 @@ export const PACKAGE_ROOT = path.resolve(import.meta.dirname, '..', '..');
 export const FIXTURE_STORE = path.join(PACKAGE_ROOT, 'test', 'fixtures', 'store');
 export const BUILT_CLI = path.resolve(import.meta.dirname, '..', 'src', 'cli.js');
 export const BUILT_MCP_SERVER = path.resolve(import.meta.dirname, '..', 'src', 'mcp-server.js');
+/** The child process review.test.ts stops with a signal while its editor is open. */
+export const REVIEW_CHILD = path.resolve(import.meta.dirname, 'review-child.js');
 
 const made = new Set<string>();
 

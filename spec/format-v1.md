@@ -64,6 +64,7 @@ One JSON object, UTF-8, written with two-space indentation. The JSON Schema is
 | `by`        | string | no       | Who set the status. Never an empty string.      |
 | `timestamp` | string | no       | When the status was set, ISO 8601.              |
 | `approvedHash` | string | no    | Set with `human-approved`: the `contentHash` of what was approved. |
+| `note`      | string | no       | Why the status was set, as the person wrote it. Never an empty string. |
 
 Only `human-approved` means a person signed the item off. When `approvedHash`
 is set and the item's content no longer matches it, the item is not treated
@@ -71,8 +72,9 @@ as approved: this package reports it as `approvalStale` and does not change
 the file. An approval without `approvedHash` (written before this field) is
 taken as it is.
 
-Setting the approval (this package's `approve`)
-replaces the whole `approval` record with `status`, `by` and `timestamp`. Any
+Setting the approval (this package's `approve` and `review`)
+replaces the whole `approval` record with `status`, `by`, `timestamp`, `note`
+(from `review` only) and, for `human-approved`, `approvedHash`. Any
 other field inside `approval` is not kept. Fields beside `approval` are kept, as in every write.
 
 ### Dates

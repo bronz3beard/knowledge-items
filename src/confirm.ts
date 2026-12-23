@@ -5,11 +5,17 @@
 import { createInterface } from 'node:readline/promises';
 import { KiError } from './types.js';
 
-/** Throws unless both streams are a terminal. */
-export function assertTerminal(streams: { stdin: { isTTY?: boolean }; stdout: { isTTY?: boolean } }): void {
+/** What each command that needs a person does once it runs, for the refusal. */
+const ASKS = {
+  approve: 'it asks you to type the slug of the item',
+  review: 'it opens the item in your editor',
+} as const;
+
+/** Throws unless both streams are a terminal. The review command follows the same rule. */
+export function assertTerminal(streams: { stdin: { isTTY?: boolean }; stdout: { isTTY?: boolean } }, command: keyof typeof ASKS): void {
   if (streams.stdin.isTTY === true && streams.stdout.isTTY === true) return;
   throw new KiError(
-    'approve needs a person at a terminal: stdin and stdout must both be a terminal. Run it yourself in a terminal; it asks you to type the slug of the item. No option turns this off.'
+    `${command} needs a person at a terminal: stdin and stdout must both be a terminal. Run it yourself in a terminal; ${ASKS[command]}. No option turns this off.`
   );
 }
 

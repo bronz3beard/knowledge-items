@@ -9,7 +9,7 @@ export declare function refusal(o: {
     problems: string[];
     call: 'update' | 'approve';
 }): string;
-/** The approval record as it is stored: status, by and timestamp only, each of the right type. */
+/** The approval record as it is stored: status, by, timestamp and note only, each of the right type. */
 export declare function cleanApproval(approval: unknown): KiApproval;
 /**
  * Refuses a create or update input that is not well formed, before anything is read or written: a bad slug, a bad

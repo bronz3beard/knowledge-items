@@ -1,3 +1,4 @@
+import * as approve from './approve.js';
 import type { ApprovalStatus, KiListEntry, KiListOptions, KiListReport, KiServiceOptions, KiValidateOptions, KiValidation, KiVersion, KiWriteResult, KnowledgeItem, UpsertKiInput } from './types.js';
 /**
  * The library: list, read, create or update, approve and validate the items in one store folder. Making one touches
@@ -44,6 +45,18 @@ export declare class KiService {
      * line and the MCP server decide who may approve.
      */
     setApproval(slug: string, status: ApprovalStatus, by?: string): Promise<void>;
+    /**
+     * As `setApproval`, with an optional `note`, but only when the item is still what the person was shown: the same
+     * `contentHash` and `updatedAt` as `seen`. Checked under the item's lock; otherwise nothing is written. The
+     * command line's review uses it.
+     */
+    setApprovalIfUnchanged(input: {
+        slug: string;
+        status: ApprovalStatus;
+        by?: string;
+        note?: string;
+        seen: approve.SeenItem;
+    }): Promise<void>;
     /** The saved versions of an item, newest first. Throws when there is no such item. */
     listHistory(slug: string): Promise<KiVersion[]>;
     /** Puts a saved version back, as a draft, and saves the item as it was first. The call holds the item's lock. */
