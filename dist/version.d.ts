@@ -1,2 +1,2 @@
-/** The package version. A test keeps it equal to package.json and the changelog. */
-export declare const VERSION = "1.0.0";
+/** The package version, from package.json. */
+export declare const VERSION: string;

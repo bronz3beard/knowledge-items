@@ -9,6 +9,8 @@
 //     in a name;
 //   - an approval is kept only when approval.status is "human-approved" (and approval.by, when present, is not empty);
 //   - a decision is kept only as { answer, by: "owner", on }.
+// It reads nothing else in an item's folder, so `.history/` is invisible to it, and it ignores fields it does not
+// know, such as contentHash, approval.approvedHash and supersedes.
 import assert from 'node:assert/strict';
 import { lstatSync, readFileSync, readdirSync, renameSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
@@ -183,6 +185,27 @@ describe('a strict outside reader', () => {
     assert.deepEqual(kept.tags, ['t']);
     assert.deepEqual(kept.artifacts, ['notes.md']);
     assert.equal(items[0]?.approval, undefined, 'a draft is not an approval');
+  });
+
+  it('sees the same items with every optional addition: contentHash, approvedHash, supersedes and .history', async () => {
+    const home = tempDir('store');
+    let t = Date.parse('2026-03-01T00:00:00.000Z');
+    const service = new KiService({ home, now: () => new Date((t += 1000)) });
+    await service.upsertKnowledgeItem({ slug: 'old-way', summary: 'Old', projectName: 'example-project', artifacts: [{ name: 'notes.md', content: 'v1' }] });
+    await service.upsertKnowledgeItem({ slug: 'old-way', summary: 'Old, revised', artifacts: [{ name: 'notes.md', content: 'v2' }] });
+    await service.setApproval('old-way', 'human-approved', 'project-lead');
+    await service.upsertKnowledgeItem({ slug: 'new-way', summary: 'New', projectName: 'example-project', supersedes: ['old-way'], artifacts: [] });
+    assert.ok(lstatSync(path.join(home, 'old-way', '.history')).isDirectory(), 'the update kept a version');
+
+    const { items, refused } = strictRead(home, 'example-project');
+    assert.deepEqual(refused, []);
+    assert.deepEqual(
+      items.map((i) => [i.slug, i.summary, i.artifacts, i.approval]),
+      [
+        ['new-way', 'New', [], undefined],
+        ['old-way', 'Old, revised', ['notes.md'], { by: 'project-lead' }],
+      ]
+    );
   });
 
   it('reads the store through a link at the root, as readdirSync follows it', async () => {

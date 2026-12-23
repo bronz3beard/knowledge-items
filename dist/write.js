@@ -1,10 +1,13 @@
 // Writing: create an item, or update one, under the item's lock. Every file is written to a temp name in the store
 // root first and then put into place, so a reader sees a new item whole and a replaced file old or new. An update
-// places its files one by one, metadata.json last. An update that fails on the way is undone.
+// places its files one by one, metadata.json last. An update that fails on the way is undone. Before an update, the
+// item as it was is kept in its .history folder. Every write stores contentHash.
 import { randomUUID } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
+import { contentHash } from './content.js';
 import { assertRealFolder, hasCode, makeStore, placeIfFree, renameLostToExisting } from './files.js';
+import { saveVersion } from './history.js';
 import { locked } from './item-lock.js';
 import { checkInput, cleanApproval, isRecord, refusal, validateMetadata } from './metadata.js';
 import * as read from './read.js';
@@ -42,8 +45,17 @@ async function upsertLocked(ctx, { input, approval }) {
         metadata.references = input.references;
     if (input.tags !== undefined)
         metadata.tags = input.tags;
+    if (input.supersedes !== undefined)
+        metadata.supersedes = [...new Set(input.supersedes)];
+    // The hash covers every artifact the item has after this write: the ones on disk, with those of the input over them.
+    const files = new Map((await read.artifactFiles(ctx.home, input.slug)).map((file) => [file.name, file]));
+    for (const artifact of input.artifacts)
+        files.set(artifact.name, { name: artifact.name, bytes: Buffer.from(artifact.content) });
+    const hash = contentHash(input.summary, [...files.values()]);
+    metadata.contentHash = hash;
+    // An approval given with the write is for the content this write leaves.
     if (approval !== undefined)
-        metadata.approval = approval;
+        metadata.approval = approval.status === 'human-approved' ? { ...approval, approvedHash: hash } : approval;
     // An approval is for the text that was approved: a change to the summary or to an artifact makes it a draft again.
     else if (isRecord(existing?.approval) && existing.approval.status === 'human-approved' && (existing.summary !== input.summary || (await changesAnArtifact(ctx, input)))) {
         metadata.approval = { status: 'draft', timestamp: now };
@@ -56,12 +68,20 @@ async function upsertLocked(ctx, { input, approval }) {
     const metadataText = JSON.stringify(metadata, null, 2);
     const result = { slug: input.slug, metadata, artifacts: input.artifacts };
     const isNew = (await fs.lstat(itemDir).catch(() => undefined)) === undefined;
+    if (isNew) {
+        const similar = read.similarItems((await read.readAll(ctx.home)).items, { slug: input.slug, summary: input.summary }).map((match) => match.slug);
+        if (similar.length > 0)
+            result.similar = similar;
+    }
     if (isNew && (await createWhole(ctx, { itemDir, metadataText, artifacts: input.artifacts })))
         return result;
     // The item is there, or something outside this package (a copy, a person) made it a moment ago.
     if (isNew)
         return upsertLocked(ctx, { input, approval });
     await assertRealFolder(ctx, { dir: itemDir, slug: input.slug });
+    // An item with no metadata.json is not whole: there is no version of it to keep.
+    if (existing !== undefined)
+        await saveVersion(ctx, input.slug);
     await replaceInPlace(ctx, { slug: input.slug, itemDir, metadataText, artifacts: input.artifacts });
     return result;
 }
@@ -76,11 +96,11 @@ async function changesAnArtifact(ctx, input) {
 }
 /**
  * Updates an item that is there. The artifacts are written to a temp folder first and counted there, so two names
- * that are one file never reach the item. Then they are placed one by one, metadata.json last. A failure on the
- * way undoes the steps already taken, newest first. If an undo step fails too, the old copies are not deleted:
- * they are kept in the store root and the error says where.
+ * that are one file never reach the item. Then the artifacts in `remove` are moved out (a restore), the others are
+ * placed one by one, and metadata.json last. A failure on the way undoes the steps already taken, newest first. If
+ * an undo step fails too, the old copies are not deleted: they are kept in the store root and the error says where.
  */
-async function replaceInPlace(ctx, o) {
+export async function replaceInPlace(ctx, o) {
     // Named after the item, so that validate can tell whose old copies a killed update left behind.
     const temp = path.join(ctx.home, `${TEMP_PREFIX}${o.slug}.${randomUUID()}`);
     const old = path.join(temp, 'old');
@@ -93,6 +113,12 @@ async function replaceInPlace(ctx, o) {
         // An artifacts folder this call made is removed again if it is still empty; if not, that is no failure.
         if ((await fs.mkdir(dir, { recursive: true })) !== undefined)
             undo.push(() => fs.rmdir(dir).catch(() => undefined));
+        for (const name of o.remove ?? []) {
+            const target = path.join(dir, name);
+            const backup = path.join(old, name);
+            await fs.rename(target, backup);
+            undo.push(() => fs.rename(backup, target));
+        }
         for (const artifact of o.artifacts) {
             undo.push(await placeArtifact({ slug: o.slug, name: artifact.name, from: path.join(temp, 'new', artifact.name), dir, backup: path.join(old, artifact.name) }));
         }

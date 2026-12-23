@@ -6,7 +6,7 @@ library, a command line and a small MCP server, and it works the same for every
 editor and every model.
 
 - No network, no telemetry, no keys. It reads and writes one folder.
-- Node 22.5 or later. One direct runtime dependency, the MCP SDK, used only by
+- Node 26 or later. One direct runtime dependency, the MCP SDK, used only by
   the MCP server. With what the SDK needs, `npm ci --omit=dev` installs 95 packages.
   The library and the command line use none of them.
 - The format is written down: [`spec/format-v1.md`](./spec/format-v1.md).
@@ -153,7 +153,7 @@ Sources:
 ## Set it up
 
 ```bash
-git clone https://github.com/zenithfoundry/knowledge-items.git
+git clone https://github.com/bronz3beard/knowledge-items.git
 cd knowledge-items
 npm ci --omit=dev
 ```
@@ -224,13 +224,20 @@ database-choice: ok
 ## Approving an item
 
 An item that an agent wrote is advice, not fact, until a person has read
-it. When you have read it and it is right, approve it:
+it. When you have read it and it is right, approve it. Run this yourself, in a
+terminal: `approve` asks you to type the item's slug, and it refuses to run
+when its input or output is not a terminal, as when a script or a CI job runs
+it. No option turns that off. This stops accidents and runs that nobody is
+watching; it does not stop an agent that has a shell, as tools such as
+`script`, `expect` or tmux give a program a terminal. See "Approval is a
+label, not a lock" below.
 
 ```bash
 ki approve database-choice --status human-approved --by "Sam"
 ```
 
 ```text
+Type the slug "database-choice" to set its approval to human-approved: database-choice
 Approval of database-choice is now human-approved.
 ```
 
@@ -247,8 +254,8 @@ The label is a field in `metadata.json`. This package hides or blocks no
 item because of it. A program that reads items, such as an agent toolbox,
 can choose to trust only `human-approved` ones. An approval is for the text
 that was read: when the summary or an artifact changes later, the item is a
-`draft` again. An agent can set the label too, through the MCP tool: see
-"Approval is a label, not a lock" below.
+`draft` again. The MCP server offers no approve tool unless you start it with
+`--allow-approve`: see "Approval is a label, not a lock" below.
 
 ## Deleting an item
 
@@ -270,8 +277,26 @@ rm -r "$KI_HOME"
 
 ## Connect it as an MCP server
 
-The server speaks MCP over stdio. It offers four tools: `list_knowledge_items`,
-`read_knowledge_item`, `create_knowledge_item` and `approve_knowledge_item`.
+The server speaks MCP over stdio. It offers three tools: `list_knowledge_items`,
+`read_knowledge_item` and `create_knowledge_item`. A fourth,
+`approve_knowledge_item`, is offered only when the server is started with
+`--allow-approve` (add it to `args`). Without it, a model cannot set an
+item to `human-approved` through the server; a call to the tool is refused.
+
+- `list_knowledge_items` returns one page as JSON:
+  `{ "items": [...], "total": 120, "nextOffset": 50 }`. Its options:
+  `projectName`, `query` (words to look for in the slug, tags and summary;
+  the best matches come first), `tags` (every one must be on the item),
+  `limit` (1 to 200, default 50), `offset` (pass `nextOffset` to get the
+  next page; it is `null` on the last) and `includeSuperseded`. An entry with
+  `"approvalStale": true` was approved, but its content changed since: it is
+  not approved.
+- `read_knowledge_item` shows `Superseded by: <slug>` on an item another one
+  replaced, and marks an approval the content has outgrown as stale.
+- `create_knowledge_item` takes `supersedes`, a list of the slugs this item
+  replaces. When a new item looks like items already in the store, it is still
+  created, and a second text names them, so the model can update one of them
+  instead or mark the new one as superseding them.
 
 Every client needs the same three things:
 
@@ -372,10 +397,32 @@ client; see its own documentation.
 
 ## Approval is a label, not a lock
 
-Anyone who can call this package can set an item to `human-approved`: an
-agent through the MCP tool, a script through the command line. The package
-does not check who is calling. If `human-approved` must mean that a person
-approved it, keep the approve tool away from agents.
+Two doors to `human-approved` are narrowed by default:
+
+- The MCP server has no approve tool unless you start it with
+  `--allow-approve`. Leave that flag out of every client a model drives. An
+  agent that only has the MCP tools cannot approve.
+- The command line's `approve` runs only when both its input and its output
+  are a terminal, and only after you type the slug. There is no flag to get
+  round it. This stops accidents, scripts and CI jobs. It does not stop a
+  determined agent with shell access: `script`, `expect` or tmux give a
+  program a terminal, and the agent can type the slug.
+
+The limit that remains: anything that can write the store folder can edit
+its files, `metadata.json` included, and so can write `human-approved` by
+hand. No local tool can prevent that, and neither does this one; the
+library's `setApproval` also does what its caller says. What this package
+does is make such edits visible. Every write stores `contentHash`, a hash of
+the summary and the artifacts, and an approval stores the hash it approved
+as `approvedHash`. When an item's content no longer matches what was
+approved, `read` and `list` report it as `approvalStale` and do not treat it
+as approved, and `validate` says so. A file changed without a matching
+`contentHash` (a hand edit, another program that writes the store, or an
+update that was cut short) does not make the item unreadable: `read` returns
+it as it is on disk, marked `integrity: "mismatch"`, never approved, with one
+warning line; `list` marks it too. `validate` reports it with the saved
+version to restore, `approve` refuses it, and saving the item again (`create`
+with the same slug) records the content as it now is.
 
 An approval is for the text that was approved. When a later `create` changes
 the summary or an artifact of an approved item, the item goes back to
@@ -393,13 +440,49 @@ delete that folder only if no other program is writing the item.
 
 ```bash
 cd /path/to/knowledge-items
-node dist/cli.js list [--project <name>] [--json]
+node dist/cli.js list [--query <words>] [--tag <tag>]... [--project <name>] [--limit <n>] [--offset <n>] [--include-superseded] [--json]
 node dist/cli.js read <slug> [--json]
-node dist/cli.js create <slug> --summary "..." [--project <name>] --artifact notes.md [--tag <tag>] [--json]
+node dist/cli.js create <slug> --summary "..." [--project <name>] --artifact notes.md [--tag <tag>] [--supersedes <slug>]... [--json]
 node dist/cli.js approve <slug> --status human-approved [--by <who>] [--json]
-node dist/cli.js validate [<slug>] [--json]
+node dist/cli.js history <slug> [--json]
+node dist/cli.js restore <slug> <version> [--json]
+node dist/cli.js validate [<slug>] [--stale-days <n>] [--json]
 node dist/cli.js --help
 ```
+
+- `list` prints 50 items at a time (`--limit` up to 200). When there are
+  more, a line on stderr says which `--offset` gives the next page; with
+  `--json` it prints `{ "items", "total", "nextOffset" }`. `--query` looks
+  for its words, in any letter case, in the slug, the tags and the summary,
+  and lists the best matches first: a word in the slug counts 3, in a tag 2,
+  in the summary 1; on a tie the item updated last comes first. `--tag`
+  keeps only items with every tag you give. Items another item supersedes
+  are left out unless you add `--include-superseded`, but only when the
+  superseder is in the same list and not in a supersedes cycle, and, for a
+  human-approved item, when the superseder is itself human-approved and
+  unchanged. Otherwise both are listed, and a line on stderr names the items
+  listed although superseded.
+- `create` of a new item that looks like existing ones (half or more of the
+  words of their slugs and summaries are shared) still creates it, and says
+  on stderr which items it looks like.
+- `history` lists the versions an item kept: before each update, the item as
+  it was is saved in its `.history` folder, and the last five are kept.
+  `restore` puts one back. The item's approval becomes `draft`, and the item
+  as it was before the restore is saved first, so a restore can be undone.
+- `read` of an item whose files do not match `contentHash` still prints it,
+  with one line: `Warning: changed outside knowledge-items, or an update was
+  cut short; run validate; "knowledge-items restore <slug> <version>" brings
+  back the last good version (validate names it).` `list` names such items
+  in one line on stderr, and `--json` marks them `"integrity": "mismatch"`.
+- `validate` exits 1 on an error. Besides the format, it reports files that
+  do not match `contentHash` (an update that was stopped half-way, or a hand
+  edit). It warns about a `human-approved` item with no `contentHash` or
+  `approvedHash` (approve it again to bind the approval to its content), and
+  about `supersedes` that names a slug twice, a slug not in the store, or
+  forms a cycle. It gives advice that breaks nothing: an item written before content
+  hashes (save it again), an approval the content has outgrown, an item not
+  updated in 180 days (`--stale-days` to change), and pairs of items that look
+  alike.
 
 `create` on a slug that exists updates it and keeps every field and artifact
 you did not name, its project tag included. A new item, or one that has no
@@ -421,7 +504,7 @@ Add it to a project as a git dependency. Nothing is published to the npm
 registry.
 
 ```bash
-npm install github:zenithfoundry/knowledge-items#v1.0.0
+npm install github:bronz3beard/knowledge-items#v1.0.0
 ```
 
 ```js
@@ -437,10 +520,17 @@ await items.upsertKnowledgeItem({
 });
 await items.setApproval('database-choice', 'human-approved', 'project-lead');
 
-await items.listKnowledgeItems('my-project');
-await items.readKnowledgeItem('database-choice');
-await items.validateKnowledgeItem('database-choice');
+await items.listKnowledgeItems({ projectName: 'my-project' });
+await items.listKnowledgeItemsReport({ query: 'database', tags: ['architecture'], limit: 20 }); // { items, total, nextOffset, skipped }
+await items.readKnowledgeItem('database-choice'); // approvalStale and supersededBy when they apply
+await items.listHistory('database-choice');
+await items.restoreKnowledgeItem('database-choice', '2026-12-21T17-23-23-012Z');
+await items.validateKnowledgeItem('database-choice', { staleDays: 90 }); // { ok, errors, warnings, advice }
 ```
+
+A create gives back `similar`, the slugs of items that look like the new one,
+when there are any. The library does not ask who calls `setApproval`: the
+command line and the MCP server decide that.
 
 Making a `KiService` never fails on `KI_HOME`. A call does: when `KI_HOME` is
 not an absolute path, it throws a `KiHomeError`. If your program works without
@@ -472,14 +562,50 @@ newer, as old, or has no date (compare them yourself). It also removes temp
 folders a stopped copy left in the store, once they are 10 minutes old, and
 lists them in `removedTemps`.
 
-## Check it
+## Running the checks
+
+The package needs Node 26 or later (`.nvmrc` holds `26`). The tests run on
+Node's built-in test runner, `node --test`. There is no vitest and no jest: a
+tool that looks for either finds nothing to run. Use the npm scripts:
+
+| Command            | What it does                                                                                                                                                                            |
+| ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm test`         | Compiles `src/` and `test/` into `.test-build/` and runs every test with `node --test`.                                                                                                 |
+| `npm run lint`     | ESLint with typescript-eslint (recommended and type-checked rules) on `src/`, `test/` and `scripts/` (`eslint.config.mjs`). Any warning fails it.                                       |
+| `npm run coverage` | The tests again, with Node's built-in coverage (`--experimental-test-coverage`) of `src/`. Fails below 95% of lines, 90% of branches or 88% of functions.                               |
+| `npm run verify`   | The one command for everything: compiles, checks that `dist/` is what the sources compile to, lints, runs the tests with the coverage thresholds, and scans for secrets and home paths. |
 
 ```bash
 npm ci
 npm run verify
 ```
 
-See [`AUDIT.md`](./AUDIT.md) for what that checks.
+CI (`.github/workflows/ci.yml`) runs `npm ci` and then `npm run verify` on
+every push and pull request, on ubuntu-latest and macos-latest, with the Node
+version in `.nvmrc` (26). See [`AUDIT.md`](./AUDIT.md) for what each step
+checks and what its output looks like.
+
+## Releases
+
+release-please (`.github/workflows/release-please.yml`) opens a release pull
+request from the Conventional Commits on `main`. Merging it bumps the version
+in `package.json` and `package-lock.json`, writes the `CHANGELOG.md` entry,
+tags the release and creates the GitHub release. The code reads its version
+from `package.json` at run time, so `dist/` needs no rebuild for a release.
+
+The repository needs one setting: Settings, Actions, General, "Allow GitHub
+Actions to create and approve pull requests".
+
+A pull request that the workflow opens with its own `GITHUB_TOKEN` starts no
+other workflow, so CI does not run on the release pull request. Two ways
+round it:
+
+- Add an optional repository secret `RELEASE_PLEASE_TOKEN`: a fine-grained
+  personal access token for this repository only, with Contents and Pull
+  requests set to read and write. The workflow then opens the release pull
+  request with it, and CI runs.
+- Without the secret, close the release pull request and open it again; that
+  starts CI.
 
 ## License
 

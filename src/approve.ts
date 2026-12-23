@@ -1,5 +1,7 @@
-// Approval: set the approval record of an item, under the item's lock. Only the record and updatedAt change.
+// Approval: set the approval record of an item, under the item's lock. Only the record, updatedAt and (for an item
+// written before content hashes) contentHash change. A human-approved record holds the hash of what was approved.
 import * as path from 'node:path';
+import { contentHash } from './content.js';
 import { assertRealFolder } from './files.js';
 import { locked } from './item-lock.js';
 import { cleanApproval, refusal, validateMetadata } from './metadata.js';
@@ -19,8 +21,16 @@ export async function setApproval(ctx: StoreContext, { slug, status, by }: { slu
     const existing = await read.readMetadata(ctx.home, slug);
     if (existing === undefined) throw await notFound();
     await assertRealFolder(ctx, { dir: path.join(ctx.home, slug), slug });
+    // The files as they are now: an approval is for this content, and never for content that is not what was written.
+    const actual = typeof existing.summary === 'string' ? contentHash(existing.summary, await read.artifactFiles(ctx.home, slug)) : undefined;
+    if (actual !== undefined && typeof existing.contentHash === 'string' && existing.contentHash !== actual) {
+      throw new KiError(
+        `"${slug}" was not changed: its summary or artifacts do not match its contentHash, so nobody can tell what would be approved. Run the validate command of the knowledge-items command line first.`
+      );
+    }
     const now = ctx.now().toISOString();
-    const metadata = { ...existing, approval: { status: approval.status, by: approval.by, timestamp: now }, updatedAt: now };
+    const record = { status: approval.status, by: approval.by, timestamp: now, ...(approval.status === 'human-approved' && actual !== undefined ? { approvedHash: actual } : {}) };
+    const metadata = { ...existing, ...(actual !== undefined ? { contentHash: actual } : {}), approval: record, updatedAt: now };
     // The same rule as an update: never write what validate rejects.
     const problems = validateMetadata(metadata).errors;
     if (problems.length > 0) throw new KiError(refusal({ slug, problems, call: 'approve' }));

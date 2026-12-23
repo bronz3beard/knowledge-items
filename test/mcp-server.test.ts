@@ -4,7 +4,8 @@ import path from 'node:path';
 import { after, before, describe, it } from 'node:test';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport } from '@modelcontextprotocol/sdk/client/stdio.js';
-import { BUILT_MCP_SERVER, childEnv, strayHomeEntries, tempDir } from './helpers.js';
+import { BUILT_MCP_SERVER, childEnv, PACKAGE_ROOT, type PackageJson, parseJson, strayHomeEntries, tempDir } from './helpers.js';
+import type { KiMetadata } from '../src/index.js';
 
 interface ToolResult {
   isError?: boolean;
@@ -18,16 +19,17 @@ describe('the MCP server over stdio', () => {
     (await client.callTool({ name, arguments: args })) as ToolResult;
 
   before(async () => {
-    // The server names the project after the folder it runs in.
+    // The server names the project after the folder it runs in. It offers approve only when started with
+    // --allow-approve (approve-gate.test.ts checks that it does not otherwise).
     const cwd = tempDir('project');
     writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ name: 'example-project' }));
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER], env: childEnv(home), cwd }));
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER, '--allow-approve'], env: childEnv(home), cwd }));
   });
   after(async () => {
     await client.close();
   });
 
-  it('offers exactly the four tools, each with an input schema', async () => {
+  it('offers exactly the four tools with --allow-approve, each with an input schema', async () => {
     const { tools } = await client.listTools();
     assert.deepEqual(
       tools.map((t) => t.name),
@@ -48,11 +50,12 @@ describe('the MCP server over stdio', () => {
     assert.match(described.list_knowledge_items ?? '', /Items are shared across all projects; the project is an optional tag, and so is the filter\./);
     assert.match(described.create_knowledge_item ?? '', /Items are shared across all projects: what holds for one project only belongs in that project's AGENTS\.md, not in an item\./);
     const list = tools.find((t) => t.name === 'list_knowledge_items');
-    assert.deepEqual(list?.inputSchema.properties, { projectName: { type: 'string', description: 'Optional: only items tagged with this project' } });
+    assert.deepEqual(Object.keys(list?.inputSchema.properties ?? {}), ['projectName', 'query', 'tags', 'limit', 'offset', 'includeSuperseded']);
+    assert.deepEqual(list?.inputSchema.properties?.projectName, { type: 'string', description: 'Optional: only items tagged with this project' });
   });
 
   it('names itself and its version', () => {
-    const pkg = JSON.parse(readFileSync(path.resolve(import.meta.dirname, '..', '..', 'package.json'), 'utf8'));
+    const pkg = parseJson<PackageJson>(readFileSync(path.join(PACKAGE_ROOT, 'package.json'), 'utf8'));
     assert.deepEqual(client.getServerVersion(), { name: 'knowledge-items', version: pkg.version });
   });
 
@@ -68,14 +71,14 @@ describe('the MCP server over stdio', () => {
     assert.equal(readFileSync(path.join(home, 'mcp-item', 'artifacts', 'notes.md'), 'utf8'), 'hello');
 
     const listed = await call('list_knowledge_items', {});
-    assert.deepEqual(JSON.parse(listed.content[0]?.text ?? ''), [{ slug: 'mcp-item', summary: 'Made over MCP', projectName: 'example-project' }]);
-    assert.deepEqual(JSON.parse((await call('list_knowledge_items', { projectName: 'other' })).content[0]?.text ?? ''), []);
+    assert.deepEqual(JSON.parse(listed.content[0]?.text ?? ''), { items: [{ slug: 'mcp-item', summary: 'Made over MCP', projectName: 'example-project' }], total: 1, nextOffset: null });
+    assert.deepEqual(JSON.parse((await call('list_knowledge_items', { projectName: 'other' })).content[0]?.text ?? ''), { items: [], total: 0, nextOffset: null });
 
     const approved = await call('approve_knowledge_item', { slug: 'mcp-item', status: 'human-approved', by: 'project-lead' });
     assert.equal(approved.content[0]?.text, "Successfully updated approval status for 'mcp-item' to 'human-approved'.");
-    const onDisk = JSON.parse(readFileSync(path.join(home, 'mcp-item', 'metadata.json'), 'utf8'));
-    assert.equal(onDisk.approval.status, 'human-approved');
-    assert.equal(onDisk.approval.by, 'project-lead');
+    const { approval } = parseJson<KiMetadata>(readFileSync(path.join(home, 'mcp-item', 'metadata.json'), 'utf8'));
+    assert.equal(approval?.status, 'human-approved');
+    assert.equal(approval.by, 'project-lead');
 
     const read = await call('read_knowledge_item', { slug: 'mcp-item' });
     assert.ok(!read.isError);

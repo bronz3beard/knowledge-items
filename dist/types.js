@@ -20,6 +20,16 @@ export const TEMP_PREFIX = '.tmp-';
 export const KEPT_PREFIX = '.kept.';
 /** A leftover temp folder the copy has claimed for removal: `.sweep-<id>` in the store root. No other code makes one. */
 export const SWEEP_PREFIX = '.sweep-';
+/** The folder in an item that keeps its earlier versions: `<slug>/.history/<version>/`. Readers do not look in it. */
+export const HISTORY_DIR = '.history';
+/** How many earlier versions an item keeps. The oldest beyond this are deleted at the next update. */
+export const KEEP_VERSIONS = 5;
+/** A list returns at most this many items when no limit is given. */
+export const DEFAULT_LIST_LIMIT = 50;
+/** The largest limit a list accepts. */
+export const MAX_LIST_LIMIT = 200;
+/** `validate` says an item is due for review when it was not updated in this many days. */
+export const DEFAULT_STALE_DAYS = 180;
 /**
  * An error whose message is meant to be shown to the caller as it is: plain words, no stack, no absolute path
  * unless the person needs it to act. The command line prints it on stderr; the MCP server returns it as the tool's

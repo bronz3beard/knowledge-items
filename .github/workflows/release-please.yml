@@ -1,0 +1,26 @@
+name: release-please
+
+# On each push to main, release-please opens or updates a release pull request from the Conventional Commits since
+# the last release. Merging that pull request bumps the version in package.json, writes the CHANGELOG.md entry,
+# tags the release and creates the GitHub release. Nothing is published to npm (the package is private).
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  release-please:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: googleapis/release-please-action@27f1e904f8f8f51ba798e71484ab92895a74d0dc # v5.0.4
+        with:
+          # A pull request opened with GITHUB_TOKEN starts no workflow, so CI would not run on the release pull request.
+          # The optional RELEASE_PLEASE_TOKEN secret (see README, "Releases") opens it as a person, and CI runs.
+          token: ${{ secrets.RELEASE_PLEASE_TOKEN || secrets.GITHUB_TOKEN }}
+          config-file: release-please-config.json
+          manifest-file: .release-please-manifest.json

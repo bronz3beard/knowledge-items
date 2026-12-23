@@ -2,10 +2,9 @@ import assert from 'node:assert/strict';
 import { existsSync, mkdirSync, readFileSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { FAKE_HOME, FIXED_NOW, FIXTURE_STORE, leftovers, tempDir } from './helpers.js';
+import { FAKE_HOME, FIXED_NOW, FIXTURE_STORE, leftovers, readJson, tempDir } from './helpers.js';
 import { KiError, KiService, resolveKiHome } from '../src/index.js';
 
-const readJson = (file: string): Record<string, unknown> => JSON.parse(readFileSync(file, 'utf8'));
 
 describe('resolveKiHome', () => {
   it('uses KI_HOME when it is set', () => {
@@ -225,7 +224,7 @@ describe('reading', () => {
       { slug: 'b-item', summary: 'B', projectName: 'two' },
       { slug: 'c-item', summary: 'C', projectName: undefined },
     ]);
-    assert.deepEqual(await service.listKnowledgeItems('two'), [{ slug: 'b-item', summary: 'B', projectName: 'two' }]);
+    assert.deepEqual(await service.listKnowledgeItems({ projectName: 'two' }), [{ slug: 'b-item', summary: 'B', projectName: 'two' }]);
   });
 
   it('reads the fixture store as it is', async () => {
@@ -305,10 +304,12 @@ describe('approving', () => {
     const service = new KiService({ home, now: FIXED_NOW });
     await service.upsertKnowledgeItem({ slug: 'x', summary: 's', artifacts: [] });
     await service.setApproval('x', 'human-approved', 'project-lead');
-    assert.deepEqual(readJson(path.join(home, 'x', 'metadata.json')).approval, {
+    const metadata = readJson(path.join(home, 'x', 'metadata.json'));
+    assert.deepEqual(metadata.approval, {
       status: 'human-approved',
       by: 'project-lead',
       timestamp: '2026-01-02T03:04:05.000Z',
+      approvedHash: metadata.contentHash,
     });
   });
 
@@ -317,9 +318,11 @@ describe('approving', () => {
     const service = new KiService({ home, now: FIXED_NOW });
     await service.upsertKnowledgeItem({ slug: 'x', summary: 's', artifacts: [] });
     await service.setApproval('x', 'human-approved', '  ');
-    assert.deepEqual(readJson(path.join(home, 'x', 'metadata.json')).approval, {
+    const metadata = readJson(path.join(home, 'x', 'metadata.json'));
+    assert.deepEqual(metadata.approval, {
       status: 'human-approved',
       timestamp: '2026-01-02T03:04:05.000Z',
+      approvedHash: metadata.contentHash,
     });
   });
 
@@ -339,7 +342,15 @@ describe('validating', () => {
   it('passes both fixture items', async () => {
     const service = new KiService({ home: FIXTURE_STORE });
     for (const slug of ['release-checklist', 'database-choice']) {
-      assert.deepEqual(await service.validateKnowledgeItem(slug), { slug, ok: true, errors: [], warnings: [] });
+      const { advice, ...result } = await service.validateKnowledgeItem(slug);
+      // database-choice was approved before content hashes: valid, with a warning that its approval is bound to no content.
+      const warnings =
+        slug === 'database-choice'
+          ? ['approval.status is human-approved, but there is no contentHash or approvedHash: it was approved before content hashes, or the hashes were removed. Approve it again to bind the approval to its content']
+          : [];
+      assert.deepEqual(result, { slug, ok: true, errors: [], warnings });
+      // Advice besides: the fixtures are old (due for review), and database-choice was written before content hashes.
+      assert.ok(advice.every((line) => /^(not updated in|metadata\.json has no contentHash)/.test(line)), JSON.stringify(advice));
     }
     assert.deepEqual(
       (await service.validateAll()).map((r) => [r.slug, r.ok]),

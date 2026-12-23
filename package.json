@@ -6,11 +6,11 @@
   "private": true,
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/zenithfoundry/knowledge-items.git"
+    "url": "git+https://github.com/bronz3beard/knowledge-items.git"
   },
   "type": "module",
   "engines": {
-    "node": ">=22.5.0"
+    "node": ">=26"
   },
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -36,13 +36,19 @@
   "scripts": {
     "compile": "node scripts/clean.mjs dist && tsc -p tsconfig.json",
     "test": "node scripts/clean.mjs .test-build && tsc -p tsconfig.test.json && node --test \".test-build/test/*.test.js\"",
+    "coverage": "node scripts/clean.mjs .test-build && tsc -p tsconfig.test.json && node --test --experimental-test-coverage --test-coverage-include=\".test-build/src/**\" --test-coverage-lines=95 --test-coverage-branches=90 --test-coverage-functions=88 \".test-build/test/*.test.js\"",
+    "lint": "eslint --max-warnings 0 .",
     "verify": "node scripts/verify.mjs"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2"
   },
   "devDependencies": {
-    "@types/node": "^22.20.8",
-    "typescript": "^6.0.2"
+    "@eslint/js": "^10.0.1",
+    "@types/node": "^26.6.12",
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
+    "typescript": "^6.0.2",
+    "typescript-eslint": "^8.77.0"
   }
 }

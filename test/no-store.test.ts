@@ -19,13 +19,16 @@ const noStoreText = (home: string): string => `No knowledge items yet. The store
 const noStoreLine = (home: string): string => `${noStoreText(home)}\n`;
 const NOT_FOUND = 'Knowledge item "x" was not found (the store folder does not exist yet).';
 
+/** The first text of an empty list over MCP. */
+const EMPTY_PAGE = '{\n  "items": [],\n  "total": 0,\n  "nextOffset": null\n}';
+
 describe('the command with no store folder', () => {
   it('list prints nothing, says why on stderr, exits 0 and creates nothing', () => {
     const home = path.join(tempDir('none'), 'store');
     for (const args of [['list'], ['list', '--project', 'example-project']]) {
       assert.deepEqual(run(home, args), { code: 0, out: '', err: noStoreLine(home) });
     }
-    assert.deepEqual(run(home, ['list', '--json']), { code: 0, out: '[]\n', err: noStoreLine(home) });
+    assert.deepEqual(run(home, ['list', '--json']), { code: 0, out: '{\n  "items": [],\n  "total": 0,\n  "nextOffset": null\n}\n', err: noStoreLine(home) });
     assert.equal(existsSync(home), false);
   });
 
@@ -47,7 +50,7 @@ describe('every call with no store folder', () => {
   it('the library reads nothing, refuses approve and validate of an item as "not found" with no store folder, and creates nothing', async () => {
     const home = path.join(tempDir('none'), 'store');
     const service = new KiService({ home });
-    assert.deepEqual(await service.listKnowledgeItemsReport(), { items: [], skipped: [] });
+    assert.deepEqual(await service.listKnowledgeItemsReport(), { items: [], skipped: [], total: 0, nextOffset: null });
     assert.equal(await service.readKnowledgeItem('x'), null);
     assert.deepEqual(await service.validateAll(), []);
     await assert.rejects(service.validateKnowledgeItem('x'), { name: 'KiError', message: NOT_FOUND });
@@ -59,7 +62,7 @@ describe('every call with no store folder', () => {
     const home = path.join(tempDir('none'), 'store');
     const notFound = { code: 1, out: '', err: `${NOT_FOUND}\n` };
     assert.deepEqual(run(home, ['read', 'x']), notFound);
-    assert.deepEqual(run(home, ['approve', 'x', '--status', 'human-approved']), notFound);
+    // approve refuses first, without a terminal, before it looks at the store (approve-gate.test.ts).
     assert.deepEqual(run(home, ['validate', 'x']), notFound);
     assert.equal(existsSync(home), false);
   });
@@ -80,7 +83,7 @@ describe('the MCP server with no store folder', () => {
       const listed = await client.callTool({ name: 'list_knowledge_items', arguments: {} });
       assert.deepEqual(listed, {
         content: [
-          { type: 'text', text: '[]' },
+          { type: 'text', text: EMPTY_PAGE },
           // The MCP text names KI_HOME, not the path (mcp-no-path.test.ts).
           { type: 'text', text: noStoreText('(KI_HOME)') },
         ],
@@ -91,7 +94,7 @@ describe('the MCP server with no store folder', () => {
       // An empty store folder: the list alone.
       mkdirSync(home);
       const empty = await client.callTool({ name: 'list_knowledge_items', arguments: {} });
-      assert.deepEqual(empty, { content: [{ type: 'text', text: '[]' }], isError: false });
+      assert.deepEqual(empty, { content: [{ type: 'text', text: EMPTY_PAGE }], isError: false });
       rmdirSync(home);
     } finally {
       await client.close();

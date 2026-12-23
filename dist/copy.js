@@ -130,7 +130,7 @@ export async function copyItemsFromRoots(options) {
     report.removedTemps = await removeStaleTemps(home);
     // The first item to copy makes the store. A store that cannot be made stops the run: no item could be copied.
     let storeMade = false;
-    let stop;
+    let storeFailed = false;
     // A store item changed after it was copied is newer, not a conflict: else it would be named on every run.
     const alreadyThere = async ({ root, slug }) => {
         if (await sameFiles(path.join(root, slug), path.join(home, slug))) {
@@ -152,7 +152,7 @@ export async function copyItemsFromRoots(options) {
         // A run with nothing to copy leaves no folder behind.
         if (!storeMade) {
             await makeStore(home).catch((error) => {
-                stop = error;
+                storeFailed = true;
                 throw error;
             });
             storeMade = true;
@@ -170,8 +170,8 @@ export async function copyItemsFromRoots(options) {
                 },
             });
             // Node's docs do not promise that fs.cp makes the folder when the filter leaves nothing in it to copy. Node
-            // 20.19, 22.17, 24.14 and 26.8 do make it; 22.5, the oldest this package supports, was not tried. With
-            // recursive: true this is a no-op when the folder is there, and the readdir below needs the folder.
+            // 26.8 makes it (as 20.19, 22.17 and 24.14 did); this package needs Node 26 or later. With recursive: true
+            // this is a no-op when the folder is there, and the readdir below needs the folder.
             await fs.mkdir(temp, { recursive: true });
             if ((await fs.readdir(temp)).length === 0) {
                 // Renaming an empty folder onto an empty folder succeeds, so it cannot tell which run was first. mkdir can.
@@ -194,10 +194,6 @@ export async function copyItemsFromRoots(options) {
             report.skipped.push({ root, name: path.join(slug, link), reason: 'a link, not copied' });
         for (const other of left.others)
             report.skipped.push({ root, name: path.join(slug, other), reason: 'not a regular file, not copied' });
-        const check = await service.validateKnowledgeItem(slug);
-        const problems = [...check.errors, ...check.warnings];
-        if (problems.length > 0)
-            report.incomplete.push({ slug, problems });
     };
     for (const root of options.roots) {
         let entries;
@@ -237,11 +233,19 @@ export async function copyItemsFromRoots(options) {
                 await copyOne(root, entry.name);
             }
             catch (error) {
-                if (stop !== undefined)
-                    throw stop;
+                // The store could not be made: copyOne passed on that error, and the run stops with it.
+                if (storeFailed)
+                    throw error;
                 report.skipped.push({ root, name: entry.name, reason: `could not be copied (${reasonOf(error)})` });
             }
         }
+    }
+    // Checked once all are copied: an item may name in supersedes one that is copied after it.
+    for (const slug of report.copied) {
+        const check = await service.validateKnowledgeItem(slug);
+        const problems = [...check.errors, ...check.warnings];
+        if (problems.length > 0)
+            report.incomplete.push({ slug, problems });
     }
     report.skipped.sort((a, b) => (a.root + a.name < b.root + b.name ? -1 : 1));
     return report;

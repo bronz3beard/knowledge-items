@@ -22,7 +22,7 @@ process.stderr.write = ((chunk: string | Uint8Array, ...rest: never[]) => {
     return true;
   }
   return realStderrWrite(chunk, ...rest);
-}) as typeof process.stderr.write;
+});
 afterEach(() => {
   warnings.length = 0;
 });
@@ -309,6 +309,8 @@ describe('validate and a ".clear-<slug>" folder that was left', () => {
       ok: true,
       errors: [],
       warnings: ['the folder .clear-x is in the store folder: while it is there, a lock left by a stopped program is not removed by itself. Delete it when no program is writing this item'],
+      // Two items named x and x-other with one summary share most of their words.
+      advice: ['similar to "x-other" (0.67 of their words are shared): consider merging them, or marking one as superseding the other'],
     });
     assert.deepEqual((await service.validateKnowledgeItem('x-other')).warnings, []);
   });

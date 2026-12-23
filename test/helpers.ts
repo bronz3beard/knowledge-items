@@ -3,6 +3,7 @@
 import { lstatSync, mkdtempSync, readFileSync, readdirSync, readlinkSync, realpathSync, rmSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import type { KiListEntry } from '../src/index.js';
 
 export const FAKE_HOME = mkdtempSync(path.join(realpathSync(os.tmpdir()), 'ki-test-home-'));
 process.env.HOME = FAKE_HOME;
@@ -53,12 +54,41 @@ export function snapshot(dir: string): Record<string, string> {
   return out;
 }
 
-/** The environment for a spawned CLI or server: the fake home and the given store, nothing else of ours. */
+/**
+ * The environment for a spawned CLI or server: the fake home and the given store, nothing else of ours. NODE_OPTIONS
+ * is passed on when set, so a run with `--pending-deprecation --throw-deprecation` checks the children too.
+ */
 export function childEnv(kiHome: string): Record<string, string> {
-  return { PATH: process.env.PATH ?? '', HOME: FAKE_HOME, USERPROFILE: FAKE_HOME, KI_HOME: kiHome };
+  const env: Record<string, string> = { PATH: process.env.PATH ?? '', HOME: FAKE_HOME, USERPROFILE: FAKE_HOME, KI_HOME: kiHome };
+  if (process.env.NODE_OPTIONS !== undefined) env.NODE_OPTIONS = process.env.NODE_OPTIONS;
+  return env;
 }
 
 /** Names left in the store root that are not items (temp files or folders a write forgot). */
 export function leftovers(home: string): string[] {
   return readdirSync(home).filter((name) => name.startsWith('.'));
 }
+
+/** What `list --json` prints and the MCP list tool's first text holds. */
+export interface ListPage {
+  items: KiListEntry[];
+  total: number;
+  nextOffset: number | null;
+}
+
+/** The package.json fields the tests read. */
+export interface PackageJson {
+  version: string;
+}
+
+/** JSON text parsed as the shape the test expects. The test's assertions check that shape. */
+export const parseJson = <T>(text: string): T => JSON.parse(text) as T;
+
+/** A JSON file, such as a metadata.json, as an object. */
+export const readJson = (file: string): Record<string, unknown> => parseJson<Record<string, unknown>>(readFileSync(file, 'utf8'));
+
+/** An item's metadata.json as an object. */
+export const metadataOf = (home: string, slug: string): Record<string, unknown> => readJson(path.join(home, slug, 'metadata.json'));
+
+/** The texts of an MCP tool result. */
+export const toolTexts = (result: unknown): string[] => ((result as { content?: Array<{ text?: string }> }).content ?? []).map((c) => c.text ?? '');

@@ -25,12 +25,38 @@ export function skippedNote(skipped: readonly string[], reader: 'cli' | 'mcp'): 
   return reader === 'cli' ? `${what} Run ${command} to see why.` : `${what} A person can see why by running ${command}.`;
 }
 
+/** What a create that looks like existing items says: their slugs, and what to consider instead. */
+export const similarNote = (similar: readonly string[], reader: 'cli' | 'mcp'): string =>
+  `Similar items already in the store: ${similar.map(oneLine).join(', ')}. Consider updating one of them instead, or marking this item as superseding them (${reader === 'cli' ? '--supersedes' : 'supersedes'}).`;
+
 /**
  * What a list with no store folder says. The command line names the folder; the MCP tool passes no `home` and says
  * "(KI_HOME)", as its texts never hold the store's path. The folder may not be makeable there.
  */
 export const noStoreNote = (home?: string): string =>
   `No knowledge items yet. The store folder ${home === undefined ? '(KI_HOME)' : oneLine(home)} does not exist; the first create makes it, if that folder can be made.`;
+
+/** What a list says about items it shows although another item supersedes them; undefined when there are none. */
+export function supersededNote(entries: ReadonlyArray<{ slug: string; supersededBy?: readonly string[] }>): string | undefined {
+  const kept = entries.filter((entry) => entry.supersededBy !== undefined && entry.supersededBy.length > 0);
+  if (kept.length === 0) return undefined;
+  const names = kept.map((entry) => `${oneLine(entry.slug)} (by ${(entry.supersededBy ?? []).map(oneLine).join(', ')})`).join(', ');
+  return `Listed although superseded: ${names}. A superseder hides an item only when it is in the same list, is not in a supersedes cycle, and, for an approved item, is approved and unchanged itself.`;
+}
+
+/** The command line's name for itself in the texts. */
+const COMMAND = 'knowledge-items';
+
+/** The one line that a read of an item marked `integrity: 'mismatch'` shows. */
+export const mismatchWarning = (slug: string): string =>
+  `Warning: changed outside knowledge-items, or an update was cut short; run validate; "${COMMAND} restore ${oneLine(slug)} <version>" brings back the last good version (validate names it).`;
+
+/** What a list says when items on its page are marked `integrity: 'mismatch'`; undefined when none are. */
+export function mismatchNote(slugs: readonly string[], reader: 'cli' | 'mcp'): string | undefined {
+  if (slugs.length === 0) return undefined;
+  const what = `${slugs.length === 1 ? '1 item was' : `${slugs.length} items were`} changed outside knowledge-items, or an update was cut short: ${slugs.map(oneLine).join(', ')}.`;
+  return reader === 'cli' ? `${what} Run validate.` : `${what} A person can check it with the validate command of the ${COMMAND} command line.`;
+}
 
 /** An item as text for a person or a model: the header lines, the references, then each artifact in a code fence. */
 export function formatKnowledgeItem(item: KnowledgeItem): string {
@@ -41,8 +67,11 @@ export function formatKnowledgeItem(item: KnowledgeItem): string {
   text += `Created: ${shown(metadata.createdAt)}\n`;
   text += `Updated: ${shown(metadata.updatedAt)}\n`;
   if (metadata.approval?.status) {
-    text += `Approval: ${shown(metadata.approval.status)}${metadata.approval.by ? ` by ${shown(metadata.approval.by)}` : ''}\n`;
+    const stale = item.approvalStale ? ' (stale: the content changed after it was approved, so it is not approved)' : '';
+    text += `Approval: ${shown(metadata.approval.status)}${metadata.approval.by ? ` by ${shown(metadata.approval.by)}` : ''}${stale}\n`;
   }
+  if (item.supersededBy !== undefined && item.supersededBy.length > 0) text += `Superseded by: ${item.supersededBy.map(shown).join(', ')}\n`;
+  if (item.integrity === 'mismatch') text += `${mismatchWarning(item.slug)}\n`;
   text += '\n';
   if (Array.isArray(metadata.references) && metadata.references.length > 0) {
     text += `## References\n${metadata.references.map((r) => `- ${shown(r)}`).join('\n')}\n\n`;

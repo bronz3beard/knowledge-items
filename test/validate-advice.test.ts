@@ -69,6 +69,11 @@ describe('validate says how to fix a link or an entry of the wrong kind', () => 
     writeFileSync(artifacts, 'x');
     assert.deepEqual(await errorsOf(service), ["artifacts is not a folder. Move it out of the item's folder, or delete it"]);
     rmSync(artifacts);
+    // With the folder gone, a.md is gone too: the content no longer matches contentHash, and saving it again is the way out.
+    assert.deepEqual(await errorsOf(service), [
+      'the summary or artifacts do not match contentHash: an update was stopped half-way, or a file was changed by hand. There is no saved version to restore. If the files were changed on purpose, save the item again to record them',
+    ]);
+    await service.upsertKnowledgeItem({ slug: 'x', summary: 's', artifacts: [] });
     assert.deepEqual(await errorsOf(service), []);
   });
 

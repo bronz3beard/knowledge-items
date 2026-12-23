@@ -4,12 +4,24 @@ import type { Stats } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { hasCode, lstatIfThere, storeCannotBeRead, storeNotAFolder } from './files.js';
+import { contentHash } from './content.js';
 import { CLEAR_PREFIX, lockIsHeld } from './lock.js';
-import { parseJson, validateMetadata } from './metadata.js';
+import { checkValidateOptions, isRecord, parseJson, validateMetadata } from './metadata.js';
 import { assertSlug, isValidSlug } from './paths.js';
 import * as read from './read.js';
 import { plainFsReason } from './text.js';
-import { KEPT_PREFIX, KiError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, TEMP_PREFIX, type KiValidation } from './types.js';
+import { DEFAULT_STALE_DAYS, KEPT_PREFIX, KiError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, TEMP_PREFIX, type KiValidateOptions, type KiValidation } from './types.js';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** What validate needs besides the store: the time now, and the other items once for a whole run. */
+export interface ValidateContext {
+  home: string;
+  now: Date;
+  options: KiValidateOptions;
+  /** Every readable item, for the similar-items check. Read once by validateAll; read here when not given. */
+  items?: read.StoredItem[];
+}
 
 /** What validate says about a link, or an entry of the wrong kind, where a folder or a file should be: with the way out. */
 function wrongEntry({ what, entry, kind, inside }: { what: string; entry: Pick<Stats, 'isSymbolicLink'>; kind: 'folder' | 'regular file'; inside: string }): string {
@@ -21,12 +33,15 @@ function wrongEntry({ what, entry, kind, inside }: { what: string; entry: Pick<S
  * `KiService.validateKnowledgeItem`: the item's folder, metadata.json and artifacts against format v1, and what a
  * failed or killed update left for it in the store root. A problem is reported, never fixed.
  */
-export async function validateKnowledgeItem(home: string, slug: string): Promise<KiValidation> {
+export async function validateKnowledgeItem(vctx: ValidateContext, slug: string): Promise<KiValidation> {
+  const { home } = vctx;
+  checkValidateOptions(vctx.options);
   assertSlug(slug);
   const itemDir = path.join(home, slug);
   const errors: string[] = [];
   const warnings: string[] = [];
-  const done = (): KiValidation => ({ slug, ok: errors.length === 0, errors, warnings });
+  const advice: string[] = [];
+  const done = (): KiValidation => ({ slug, ok: errors.length === 0, errors, warnings, advice });
 
   const item = await lstatIfThere(itemDir, (error) => storeCannotBeRead(home, error));
   if (item === undefined) throw (await storeNotAFolder(home)) ?? new KiError(await read.notFoundMessage(home, slug));
@@ -61,6 +76,7 @@ export async function validateKnowledgeItem(home: string, slug: string): Promise
     return done();
   }
   let meta: Stats | undefined;
+  let parsed: unknown;
   try {
     meta = await fs.lstat(path.join(itemDir, 'metadata.json'));
   } catch (error) {
@@ -78,11 +94,14 @@ export async function validateKnowledgeItem(home: string, slug: string): Promise
     });
     if (text !== undefined) {
       try {
-        const check = validateMetadata(parseJson(text));
-        errors.push(...check.errors);
-        warnings.push(...check.warnings);
+        parsed = parseJson(text);
       } catch {
         errors.push('metadata.json is not valid JSON. Fix the file, or remove the item');
+      }
+      if (parsed !== undefined) {
+        const check = validateMetadata(parsed);
+        errors.push(...check.errors);
+        warnings.push(...check.warnings);
       }
     }
     if (meta.size > READER_MAX_FILE_BYTES) warnings.push('metadata.json is larger than 256 KB: a strict reader refuses the item');
@@ -112,24 +131,86 @@ export async function validateKnowledgeItem(home: string, slug: string): Promise
       warnings.push(`artifacts holds ${markdownFiles} .md files: a strict reader refuses an item with more than ${READER_MAX_ARTIFACTS}`);
     }
   }
+  // The content is checked only in an item whose folders and files are sound: fix those first.
+  if (isRecord(parsed) && errors.length === 0) await checkContent(vctx, { slug, metadata: parsed, errors, warnings, advice });
   return done();
 }
 
+/**
+ * The checks of what the item says: its files against contentHash and the approval against approvedHash, its age,
+ * and the items that look like it. Each finding comes with what to do.
+ */
+async function checkContent(
+  vctx: ValidateContext,
+  o: { slug: string; metadata: Record<string, unknown>; errors: string[]; warnings: string[]; advice: string[] }
+): Promise<void> {
+  const { home } = vctx;
+  const { slug, metadata, errors, warnings, advice } = o;
+  if (typeof metadata.summary === 'string') {
+    const files = await read.artifactFiles(home, slug).catch(() => undefined);
+    const actual = files === undefined ? undefined : contentHash(metadata.summary, files);
+    if (metadata.contentHash === undefined) {
+      advice.push('metadata.json has no contentHash, so a change to its files cannot be noticed (it was written before content hashes). Save the item again (create with the same slug) to record one');
+    } else if (actual !== undefined && metadata.contentHash !== actual) {
+      const restore = read.restoreAdvice(slug, (await read.versionNames(home, slug))[0]);
+      if (await lockIsHeld({ home, slug })) warnings.push(`the summary or artifacts do not match contentHash while an update of this item is going on (or was stopped). If no write is going on: ${restore}`);
+      else errors.push(`the summary or artifacts do not match contentHash: an update was stopped half-way, or a file was changed by hand. ${restore}`);
+    }
+    const approval = metadata.approval;
+    if (actual !== undefined && isRecord(approval) && approval.status === 'human-approved' && typeof approval.approvedHash === 'string' && approval.approvedHash !== actual) {
+      advice.push('approval.status is human-approved, but the content changed after it was approved, so it is not treated as approved. Read it, then approve it again');
+    }
+    if (isRecord(approval) && approval.status === 'human-approved' && (metadata.contentHash === undefined || approval.approvedHash === undefined)) {
+      warnings.push(
+        'approval.status is human-approved, but there is no contentHash or approvedHash: it was approved before content hashes, or the hashes were removed. Approve it again to bind the approval to its content'
+      );
+    }
+  }
+  const updated = typeof metadata.updatedAt === 'string' ? Date.parse(metadata.updatedAt) : Number.NaN;
+  const days = Math.floor((vctx.now.getTime() - updated) / DAY_MS);
+  if (!Number.isNaN(updated) && days >= (vctx.options.staleDays ?? DEFAULT_STALE_DAYS)) {
+    advice.push(`not updated in ${days} days (since ${new Date(updated).toISOString().slice(0, 10)}): due for review. Update it, or create a newer item that supersedes it`);
+  }
+  const items = vctx.items ?? (await read.readAll(home)).items;
+  checkSupersedes({ slug, metadata, items, warnings });
+  for (const match of read.similarItems(items, { slug, summary: metadata.summary })) {
+    advice.push(`similar to "${match.slug}" (${match.score.toFixed(2)} of their words are shared): consider merging them, or marking one as superseding the other`);
+  }
+}
+
+/** What can make supersedes hide the wrong item, or nothing: a slug named twice, a missing target, a cycle. */
+function checkSupersedes(o: { slug: string; metadata: Record<string, unknown>; items: readonly read.StoredItem[]; warnings: string[] }): void {
+  const named = Array.isArray(o.metadata.supersedes) ? o.metadata.supersedes.filter((s): s is string => typeof s === 'string') : [];
+  for (const target of new Set(named.filter((s, i) => named.indexOf(s) !== i))) {
+    o.warnings.push(`supersedes names "${target}" more than once. Save the item again to keep each slug once`);
+  }
+  const inStore = new Set(o.items.map((item) => item.slug));
+  for (const target of new Set(named.filter((s) => !inStore.has(s)))) {
+    o.warnings.push(`supersedes names "${target}", which is not in the store. Remove it from supersedes, or bring that item back`);
+  }
+  const cycle = read.supersedesCycle(read.supersedesGraph(o.items), o.slug);
+  if (cycle.length > 0) o.warnings.push(`supersedes forms a cycle (${cycle.join(', ')}): none of these items hides another in a list. Remove one supersedes link of the cycle`);
+}
+
 /** `KiService.validateAll`. No store folder: an empty list. */
-export async function validateAll(home: string): Promise<KiValidation[]> {
+export async function validateAll(vctx: ValidateContext): Promise<KiValidation[]> {
+  const { home } = vctx;
+  checkValidateOptions(vctx.options);
   const results: KiValidation[] = [];
+  const all = { ...vctx, items: (await read.readAll(home)).items };
   for (const name of await read.itemFolders(home)) {
     if (!isValidSlug(name)) {
-      results.push({ slug: name, ok: false, errors: ['the folder name is not a valid slug'], warnings: [] });
+      results.push({ slug: name, ok: false, errors: ['the folder name is not a valid slug'], warnings: [], advice: [] });
       continue;
     }
     // One item that cannot be checked is reported as such; the others are still checked.
     results.push(
-      await validateKnowledgeItem(home, name).catch((error: unknown) => ({
+      await validateKnowledgeItem(all, name).catch((error: unknown) => ({
         slug: name,
         ok: false,
         errors: [error instanceof KiError ? error.message : `the item cannot be checked (${plainFsReason(error)})`],
         warnings: [],
+        advice: [],
       }))
     );
   }

@@ -39,7 +39,7 @@ describe('MCP text results with hostile values', () => {
     // The project name comes from the folder the server runs in: here from a package.json with a hostile name.
     const cwd = tempDir('project');
     writeFileSync(path.join(cwd, 'package.json'), JSON.stringify({ name: HOSTILE }));
-    await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER], env: childEnv(home), cwd }));
+    await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER, '--allow-approve'], env: childEnv(home), cwd }));
   });
   after(async () => {
     await client.close();
@@ -64,7 +64,7 @@ describe('MCP text results with hostile values', () => {
   it('list_knowledge_items: JSON with the same values and no raw invisible character', async () => {
     const text = await call('list_knowledge_items', {});
     assert.doesNotMatch(text, /[\p{Cf}\p{Zl}\p{Zp}]/u);
-    const hostile = (JSON.parse(text) as Array<{ slug: string; projectName: string }>).find((i) => i.slug === 'hostile');
+    const hostile = (JSON.parse(text) as { items: Array<{ slug: string; projectName: string }> }).items.find((i) => i.slug === 'hostile');
     assert.equal(hostile?.projectName, HOSTILE, 'the value itself is unchanged');
   });
 

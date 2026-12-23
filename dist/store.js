@@ -2,12 +2,15 @@
 //
 //   <KI_HOME>/<slug>/metadata.json
 //   <KI_HOME>/<slug>/artifacts/*.md
+//   <KI_HOME>/<slug>/.history/<version>/   earlier versions, which readers do not look at
 //
 // KiService is the one entry point of the library. It fills in the defaults and hands each call to the file that
-// does that job: read.ts, write.ts, approve.ts and validate.ts.
+// does that job: read.ts, write.ts, approve.ts, restore.ts and validate.ts.
 import * as approve from './approve.js';
-import { assertAbsoluteHome, nameKey, resolveKiHome } from './paths.js';
+import { assertAbsoluteHome, assertSlug, nameKey, resolveKiHome } from './paths.js';
 import * as read from './read.js';
+import * as restore from './restore.js';
+import { KiError } from './types.js';
 import * as validate from './validate.js';
 import * as write from './write.js';
 /**
@@ -36,19 +39,20 @@ export class KiService {
         return { home: this.home, ...this.defaults };
     }
     /**
-     * Every readable item, sorted by slug; only those of `projectName` when it is given. An item whose metadata.json
-     * cannot be read or parsed is passed over; one with no summary is listed without one.
+     * One page of the readable items, sorted by slug (by rank with a query); see `KiListOptions` for the filters. Items
+     * another item supersedes are left out unless `includeSuperseded` is set. An item whose metadata.json cannot be read
+     * or parsed is passed over; one with no summary is listed without one.
      */
-    async listKnowledgeItems(projectName) {
-        return (await this.listKnowledgeItemsReport(projectName)).items;
+    async listKnowledgeItems(options = {}) {
+        return (await this.listKnowledgeItemsReport(options)).items;
     }
     /**
-     * The same list, and the folders it passed over: a name that is not a slug, a link, or a metadata.json that is
-     * missing or cannot be read or parsed. They are counted with or without `projectName`, as their project cannot be
-     * known.
+     * The same page, with `total` and `nextOffset`, and the folders it passed over: a name that is not a slug, a link,
+     * or a metadata.json that is missing or cannot be read or parsed. They are counted whatever the filters, as their
+     * project and tags cannot be known.
      */
-    async listKnowledgeItemsReport(projectName) {
-        return read.listKnowledgeItemsReport(this.home, projectName);
+    async listKnowledgeItemsReport(options = {}) {
+        return read.listKnowledgeItemsReport(this.home, options);
     }
     /**
      * The item with its artifacts, or null when there is none of that slug. A folder without metadata.json is an
@@ -65,16 +69,32 @@ export class KiService {
     async upsertKnowledgeItem(input) {
         return write.upsertKnowledgeItem(this.ctx, input);
     }
-    /** Sets the approval record of an item. Every other field is kept. The call holds the item's lock. */
+    /**
+     * Sets the approval record of an item. Every other field is kept. A `human-approved` record holds the item's
+     * contentHash as `approvedHash`. The call holds the item's lock. The library does not ask who calls it: the command
+     * line and the MCP server decide who may approve.
+     */
     async setApproval(slug, status, by) {
         return approve.setApproval(this.ctx, { slug, status, by });
     }
-    /** Checks one item on disk against format v1. */
-    async validateKnowledgeItem(slug) {
-        return validate.validateKnowledgeItem(this.home, slug);
+    /** The saved versions of an item, newest first. Throws when there is no such item. */
+    async listHistory(slug) {
+        assertSlug(slug);
+        const home = this.home;
+        if ((await read.readMetadata(home, slug)) === undefined)
+            throw (await read.whyNoItem(home, slug)) ?? new KiError(await read.notFoundMessage(home, slug));
+        return read.listVersions(home, slug);
+    }
+    /** Puts a saved version back, as a draft, and saves the item as it was first. The call holds the item's lock. */
+    async restoreKnowledgeItem(slug, version) {
+        return restore.restoreKnowledgeItem(this.ctx, { slug, version });
+    }
+    /** Checks one item on disk against format v1, and what it says: its hashes, its age and the items like it. */
+    async validateKnowledgeItem(slug, options = {}) {
+        return validate.validateKnowledgeItem({ home: this.home, now: this.defaults.now(), options }, slug);
     }
     /** Checks every folder and link in the store, sorted by name. A name that is not a slug is reported, not skipped. */
-    async validateAll() {
-        return validate.validateAll(this.home);
+    async validateAll(options = {}) {
+        return validate.validateAll({ home: this.home, now: this.defaults.now(), options });
     }
 }

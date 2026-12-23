@@ -47,7 +47,7 @@ process.stderr.write = ((chunk: string | Uint8Array, ...rest: never[]) => {
     return true;
   }
   return realStderrWrite(chunk, ...rest);
-}) as typeof process.stderr.write;
+});
 
 let inside: string[] = [];
 afterEach(() => {
@@ -133,9 +133,9 @@ describe('the lock changes hands while another caller is in the middle of lookin
     // Whatever B did, the holder the test put there last is still the owner on disk, and nothing was made in its lock.
     if (holder !== undefined) {
       assert.equal(outcome, 'busy');
-      assert.equal(tokenOnDisk(home), (holder as Held).token, 'the lock of the live holder was moved or replaced');
+      assert.equal(tokenOnDisk(home), holder.token, 'the lock of the live holder was moved or replaced');
       assert.deepEqual(readdirSync(lockOf(home)), ['owner.json']);
-      await (holder as Held).release();
+      await holder.release();
     }
     assert.ok(seenKinds.has('read the owner'));
     assert.deepEqual(readdirSync(home), [], 'a lock nobody holds, or a clearing folder, was left');
@@ -306,7 +306,7 @@ describe('validate and an update that was killed in the middle', () => {
     }) as typeof fs.promises.readdir;
     syncBuiltinESMExports();
     try {
-      assert.deepEqual(await service.validateKnowledgeItem('x'), { slug: 'x', ok: true, errors: [], warnings: [] });
+      assert.deepEqual(await service.validateKnowledgeItem('x'), { slug: 'x', ok: true, errors: [], warnings: [], advice: [] });
     } finally {
       fs.promises.readdir = realReaddir;
       syncBuiltinESMExports();
@@ -319,7 +319,7 @@ describe('validate and an update that was killed in the middle', () => {
     const service = new KiService({ home });
     await service.upsertKnowledgeItem({ slug: 'x', summary: 's', artifacts: [{ name: 'a.md', content: 'A' }] });
     const seen: string[] = [];
-    atPause = async () => undefined;
+    atPause = () => Promise.resolve();
     const realRename = fs.promises.rename;
     fs.promises.rename = async (from, to) => {
       seen.push(...readdirSync(home).filter((name) => name.startsWith('.tmp-x.')));

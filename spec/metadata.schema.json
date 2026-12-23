@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://github.com/zenithfoundry/knowledge-items/blob/main/spec/metadata.schema.json",
+  "$id": "https://github.com/bronz3beard/knowledge-items/blob/main/spec/metadata.schema.json",
   "title": "Knowledge item metadata, format v1",
   "description": "The metadata.json file of one knowledge item. The item's folder name is its slug and must match x-slug-pattern. Fields not listed here are allowed and are kept by every write.",
   "x-slug-pattern": "^[a-z0-9][a-z0-9-]{0,99}$",
@@ -52,8 +52,23 @@
         "timestamp": {
           "type": "string",
           "description": "When the status was set, ISO 8601."
+        },
+        "approvedHash": {
+          "type": "string",
+          "pattern": "^sha256:[0-9a-f]{64}$",
+          "description": "Set with human-approved: the contentHash of the content that was approved. When the content no longer matches it, the item is not treated as approved."
         }
       }
+    },
+    "contentHash": {
+      "type": "string",
+      "pattern": "^sha256:[0-9a-f]{64}$",
+      "description": "sha256 over the summary and the artifacts, in the byte format of \"Content hash\" in format-v1.md. Written at every write; an older item may have none."
+    },
+    "supersedes": {
+      "type": "array",
+      "items": { "type": "string", "pattern": "^[a-z0-9][a-z0-9-]{0,99}$" },
+      "description": "Slugs of the items this item replaces."
     },
     "decision": {
       "description": "Owned by other writers, for example an owner's recorded answer. This package never sets or changes it, and keeps it on every write."

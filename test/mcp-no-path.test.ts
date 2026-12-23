@@ -16,10 +16,10 @@ const CALLS: Array<[string, Record<string, unknown>]> = [
   ['create_knowledge_item', { slug: 'x', summary: 's', artifacts: [] }],
 ];
 
-/** Every text of every tool call on the store at `home`. */
+/** Every text of every tool call on the store at `home`. The server offers approve, so that its texts are checked too. */
 async function everyText(home: string): Promise<string[]> {
   const client = new Client({ name: 'test-client', version: '0.0.0' });
-  await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER], env: childEnv(home), cwd: tempDir('project') }));
+  await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER, '--allow-approve'], env: childEnv(home), cwd: tempDir('project') }));
   const texts: string[] = [];
   try {
     for (const [name, args] of CALLS) {

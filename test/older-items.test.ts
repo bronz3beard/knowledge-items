@@ -4,10 +4,9 @@ import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { tempDir } from './helpers.js';
+import { readJson, tempDir } from './helpers.js';
 import { KiService, validateMetadata } from '../src/index.js';
 
-const readJson = (file: string): Record<string, unknown> => JSON.parse(readFileSync(file, 'utf8'));
 
 function oldItem(home: string, slug: string, metadata: Record<string, unknown>): string {
   mkdirSync(path.join(home, slug), { recursive: true });

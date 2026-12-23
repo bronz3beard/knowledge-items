@@ -12,6 +12,12 @@ async function approved(): Promise<KiService> {
   return service;
 }
 const approvalOf = async (service: KiService): Promise<unknown> => (await service.readKnowledgeItem('x'))?.metadata.approval;
+/** The approval record without its approvedHash, which approve-gate and content-hash tests check. */
+const approvalWithoutHash = async (service: KiService): Promise<unknown> => {
+  const { approvedHash, ...rest } = ((await approvalOf(service)) ?? {}) as Record<string, unknown>;
+  assert.match(String(approvedHash), /^sha256:/);
+  return rest;
+};
 const APPROVED = { status: 'human-approved', by: 'lead', timestamp: FIXED_NOW().toISOString() };
 const DRAFT = { status: 'draft', timestamp: FIXED_NOW().toISOString() };
 
@@ -21,7 +27,7 @@ describe('an update of an approved item', () => {
     await service.upsertKnowledgeItem({ slug: 'x', summary: 'one', artifacts: [A('a.md', 'A')] });
     await service.upsertKnowledgeItem({ slug: 'x', summary: 'one', artifacts: [] });
     await service.upsertKnowledgeItem({ slug: 'x', summary: 'one', tags: ['other'], references: ['r'], projectName: 'q', artifacts: [A('b.md', 'B')] });
-    assert.deepEqual(await approvalOf(service), APPROVED);
+    assert.deepEqual(await approvalWithoutHash(service), APPROVED);
   });
 
   for (const [label, change] of [

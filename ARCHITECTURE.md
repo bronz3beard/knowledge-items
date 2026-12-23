@@ -28,10 +28,10 @@ flowchart LR
 | Part       | File                 | What it does                                                        |
 | ---------- | -------------------- | ------------------------------------------------------------------- |
 | Store      | `KI_HOME`            | One folder per item. Default `~/.knowledge-items`. It need not exist: with no folder, every reader sees an empty store, and the first create makes it. A file or a link to nothing at its path is reported by every call as "not a folder", and a file above it as "a part of its path is a file". `KI_HOME` is read by each call, not when a `KiService` is made: a bad value fails that call only, with a `KiHomeError` (a kind of `KiError`). |
-| Library    | `src/store.ts` and the files below it | List, read, create or update, approve, validate. Checks every slug. See "Inside the library". |
+| Library    | `src/store.ts` and the files below it | List (one page, with search and filters), read, create or update, approve, history and restore, validate. Checks every slug. See "Inside the library". |
 | Copy       | `src/copy.ts`        | Copies items from folders the caller names into the store. One bad entry is reported and skipped, never fatal. Makes the store folder only when it has an item to copy; a store folder that cannot be made stops the run with an error that says why. A store item with other files is `storeNewer` when its `updatedAt` is later than the old copy's (changed since the copy), else a conflict. Each run first removes the temp folders a stopped copy or create left (see "What a crash leaves"). |
-| CLI        | `src/cli.ts`         | The library's calls as commands, with `--json`.                     |
-| MCP server | `src/mcp-server.ts`  | The library's calls as four MCP tools, over stdio. Its texts never hold the store's path, which holds the user's home folder name: they say "the store folder (KI_HOME)", and name a lock folder as `".lock-<slug>" in the store folder (KI_HOME)` (`KiError.withoutPath`). The command line shows the path. |
+| CLI        | `src/cli.ts`         | The library's calls as commands, with `--json`. `approve` runs only at a terminal and asks for the slug (`src/confirm.ts`). |
+| MCP server | `src/mcp-server.ts`  | The library's calls as three MCP tools, over stdio: list, read and create. A fourth, approve, only when it is started with `--allow-approve`. Its texts never hold the store's path, which holds the user's home folder name: they say "the store folder (KI_HOME)", and name a lock folder as `".lock-<slug>" in the store folder (KI_HOME)` (`KiError.withoutPath`). The command line shows the path. |
 
 ## Inside the library
 
@@ -45,8 +45,18 @@ flowchart TD
   service["store.ts<br/>KiService"] --> read["read.ts<br/>list, read"]
   service --> write["write.ts<br/>create or update"]
   service --> approve["approve.ts<br/>set the approval"]
+  service --> restore["restore.ts<br/>put a version back"]
   service --> validate["validate.ts<br/>check items and leftovers"]
   service --> paths["paths.ts<br/>store folder, names"]
+  write --> history["history.ts<br/>save a version"]
+  restore --> history
+  restore --> write
+  restore --> itemlock
+  history --> read
+  read --> content["content.ts<br/>content hash, words"]
+  write --> content
+  approve --> content
+  validate --> content
   approve --> write
   approve --> itemlock
   approve --> read
@@ -78,9 +88,12 @@ out.
 | `paths.ts`     | The store folder (`KI_HOME`), the slug rule and the artifact name rule.     |
 | `metadata.ts`  | Checks `metadata.json` and a caller's input. `validateMetadata` lives here. |
 | `files.ts`     | Small file calls every writer needs: place a file only if its name is free, refuse an item folder that is a link, make the store folder, say when its path holds something else. |
-| `read.ts`      | List and read. A missing store is an empty list. A store path that is not a folder, or that cannot be read, is an error that says so. |
-| `write.ts`     | Create or update one item under its lock, with the undo.                    |
-| `approve.ts`   | Set the approval of one item under its lock, with `write.ts`'s safe write.  |
+| `read.ts`      | List and read. A missing store is an empty list. A store path that is not a folder, or that cannot be read, is an error that says so. Also the search, filters and pages of a list, the `supersedes` lookup, the similar items, and an item's saved versions. |
+| `content.ts`   | The content hash of an item, and the words that search and the near-duplicate check compare. No disk. |
+| `write.ts`     | Create or update one item under its lock, with the undo. Stores `contentHash`; saves the old version first. |
+| `history.ts`   | Save the item as it is into `<slug>/.history/<version>/` and keep the last five. |
+| `restore.ts`   | Put a saved version back under the item's lock, as a draft.                 |
+| `approve.ts`   | Set the approval of one item under its lock, with `write.ts`'s safe write. A `human-approved` record holds `approvedHash`. |
 | `item-lock.ts` | Takes an item's lock around a write and turns lock errors into messages.    |
 | `lock.ts`      | The lock folder itself: take it, wait, give it back, clear a dead one.      |
 | `validate.ts`  | Checks items and reports what a crash left in the store.                    |
@@ -97,7 +110,8 @@ the public surface; the files above are internal and may move.
 
 - **An agent toolbox** imports the library and offers the items through its own
   tools.
-- **Any editor or MCP client** starts the MCP server and gets the four tools.
+- **Any editor or MCP client** starts the MCP server and gets three tools, or
+  four when the person who set it up added `--allow-approve`.
 - **A local-model orchestrator** can use the server or the command line, or
   read the store's plain files itself. The format keeps what a strict reader
   needs; a test holds it to that.
@@ -105,12 +119,49 @@ the public surface; the files above are internal and may move.
 ## The item format
 
 ```text
-<store>/<slug>/metadata.json      one JSON object
-<store>/<slug>/artifacts/*.md     the item's text
+<store>/<slug>/metadata.json         one JSON object
+<store>/<slug>/artifacts/*.md        the item's text
+<store>/<slug>/.history/<version>/   earlier versions; readers do not look here
 ```
 
 `metadata.json` needs `summary`, `createdAt` and `updatedAt`. It may hold
-`projectName`, `references`, `tags` and `approval`, and any other field.
+`projectName`, `references`, `tags`, `approval`, `contentHash`, `supersedes`,
+and any other field. Every addition since the first version of the format is
+optional and ignored by a reader that does not know it, and
+`test/reader-compat.test.ts` holds the package to that.
+
+**What an item says can be checked.** Every write stores `contentHash`, a
+SHA-256 over the summary and the artifacts in a byte format the spec writes
+down, so another program can compute it too. An approval to `human-approved`
+stores the hash it approved as `approval.approvedHash`. `read` and `list`
+compare the files with both, without changing the file: content that differs
+from `contentHash` is marked `integrity: "mismatch"`, and an approval whose
+content differs is reported as `approvalStale` and not treated as approved.
+
+**An item keeps its last five versions.** Before an update or a restore
+replaces an item, `history.ts` copies `metadata.json` and the artifacts into
+`.history/<version>/`, built in a temp folder there and renamed into place,
+and deletes the oldest beyond five. A restore reads the version whole, saves
+the item as it is, then places the version's files with the same undo as an
+update, removing the artifacts the version did not have, and sets the
+approval to `draft`.
+
+**Finding items.** A list reads every item's `metadata.json`, filters by
+project and tags, and, with a query, keeps the items that hold at least one
+of its words and ranks them: a word in the slug counts 3, in a tag 2, in the
+summary 1, and a tie goes to the item updated last. Then it leaves out the
+items another item `supersedes` (unless asked), but only where that is
+safe: the superseder must be in the same list and not in a supersedes cycle,
+and a human-approved item is hidden only by a superseder that is itself
+human-approved and unchanged (its content matches `contentHash` and
+`approvedHash`). Otherwise both are listed, and the command line and the MCP
+server say in one line which items are listed although superseded. A write
+keeps each slug of `supersedes` once; `validate` warns about a slug named
+twice, a slug that is not in the store, and a cycle. The format has no title field: the slug is
+the item's name. Then it cuts out one page: 50 items unless the caller asks
+for another number, at most 200. A create compares the new item's words (slug
+and summary) with every item's, and names those that share at least half of
+them (Jaccard over lower-case words, `SIMILAR_THRESHOLD` 0.5).
 
 **The project name is an optional tag, worked out, never asked for.** Items
 are shared across all projects: the tag helps to find an item again, a list
@@ -144,8 +195,8 @@ Schema beside it.
    `.tmp-<id>` folder and renamed to its slug. A reader sees a new item whole
    or not at all, and a replaced file old or new. An update places its files
    one by one, so a reader may see part of an update: see "Limits".
-4. **One writer per item.** A create, an update and an approval each take the
-   item's lock for the whole call: the checks, the files, `metadata.json` and
+4. **One writer per item.** A create, an update, an approval and a restore
+   each take the item's lock for the whole call: the checks, the files, `metadata.json` and
    any undo. Two calls for one item run one after the other, never mixed.
    Readers (`list`, `read`, `validate`, the copy) take no lock. See "The lock"
    below.
@@ -276,6 +327,9 @@ clearing every writer takes the lock the normal way.
   works removes and reports it.
 - `.sweep-<id>`: a leftover temp folder a copy claimed and then could not
   delete. Safe to delete.
+- `<slug>/.history/.tmp-<id>`: a version that was being saved when the writer
+  was killed. No list of versions shows it. Safe to delete when no write is
+  going on; nothing removes it by itself.
 - `.tmp-<slug>.<id>`: the temp folder of an update. If its `old/` folder holds
   files, the update was killed after it had replaced those artifacts, and
   these are **the only copies of their old text**. The item then has some new
@@ -311,11 +365,30 @@ clearing every writer takes the lock the normal way.
 
 ## Limits
 
-- **Approval is not protected.** Any caller can set `human-approved`,
-  including an agent through the MCP tool; nothing checks who calls. A
-  change to the summary or to an artifact of an approved item makes it a
-  draft again; saving the same text again keeps the approval. A caller that
-  needs more must add it itself.
+- **Approval is guarded, not protected.** The MCP server offers no approve
+  tool without `--allow-approve`, and the command line approves only at a
+  terminal after the slug is typed, with no flag to skip that. That stops
+  accidents, scripts and CI jobs, not a determined agent with shell access:
+  `script`, `expect` or tmux give a program a terminal. The library's
+  `setApproval` does what its caller says. Anything that can write the store
+  folder can edit `metadata.json` by hand, and no local tool can prevent
+  that. The hashes make such an edit visible: content that no longer matches
+  `approvedHash` is reported as `approvalStale` and not treated as approved,
+  and content that no longer matches `contentHash` is marked
+  `integrity: "mismatch"` by `read` and `list`, never treated as approved,
+  refused by `approve` and reported by `validate`. Someone who edits the files and computes a new
+  `contentHash` and `approvedHash` as well is not caught. A change to the
+  summary or to an artifact of an approved item through this package makes
+  it a draft again; saving the same text again keeps the approval.
+- **A writer that keeps a stale `contentHash`.** A program that follows the
+  format's first rules (merge, keep fields you do not know) but changes the
+  summary or an artifact without updating `contentHash` (tls's own writer
+  today, or a person editing by hand) leaves the item readable but marked:
+  `read` and `list` return it with `integrity: "mismatch"` and a one-line
+  warning, it is not approved, `approve` refuses it and `validate` reports
+  it, until the item is saved again with this package (which hashes the
+  content as it is) or the field is removed. The spec asks writers to keep
+  the hash true or drop it.
 - The MCP server refuses a summary over 2,000 characters and an artifact over
   256 KB with a plain error. Its transport gives up on a request line over
   10 MB; the server then writes one line to stderr and exits with code 1.
@@ -334,7 +407,27 @@ clearing every writer takes the lock the normal way.
   case apart only the name rule applies.
 - Readers take no lock. An update writes the artifacts first and
   `metadata.json` last, so a reader in between may see a new artifact with the
-  old metadata.
+  old metadata. A read of one item checks the files against `contentHash`;
+  when they differ it looks again after 25, 50, 100 and 200 ms (about 0.4 s in
+  all). If they still differ it returns the item as it is on disk, marked
+  `integrity: "mismatch"`; the text form adds one warning line that names
+  `validate` and `restore`. A read never refuses an item for its hash: another
+  writer may have changed it on purpose. An item without `contentHash` cannot
+  be checked and is read as it is. A list filters and ranks on the
+  `metadata.json` of every item, then checks the artifacts of the items on its
+  page, all at once, with the same waits as a read before it marks one.
+- **Every list, read and create scans the whole store: O(N) in the number of
+  items.** A list reads every item's `metadata.json`; a read of one item does
+  too (to find the items that supersede it), and so does a create (to find
+  similar items). There is no index. Measured on one laptop with small items:
+  about 50 ms per call at 1,000 items, 300 ms at 5,000, and 1.2 to 2.3 s at
+  20,000. Up to a few thousand items that is fine for a person or an agent;
+  beyond about 5,000, expect each call to take a noticeable part of a
+  second, and more.
+- Search matches parts of words (`data` finds `database`) and knows no
+  synonyms. The near-duplicate check compares words, not meaning: two items
+  that say the same thing in other words are not found, and two short items
+  that share common words may be named.
 - An update that fails on the way (a file or folder that cannot be written)
   undoes what it already did: replaced artifacts get their old file back, new
   ones are removed, and `metadata.json` is untouched. A process that is killed
@@ -380,3 +473,8 @@ clearing every writer takes the lock the normal way.
   that wants to copy items from somewhere passes the folder.
 - **No delete.** Removing an item is left to the person who owns the folder.
 - **No database, no index, no background process.**
+- **No contradiction detection.** Telling that two items disagree needs an
+  understanding of what they mean, which takes a model call, and this
+  package makes no network or model calls. It names items that share words
+  (`validate`, and a create) and leaves the judgement to a person or to the
+  agent that reads them.

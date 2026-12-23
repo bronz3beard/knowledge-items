@@ -76,7 +76,7 @@ describe('the command line', () => {
 describe('the MCP server', () => {
   async function connect(home: string, cwd: string, roots?: string[]): Promise<Client> {
     const client = new Client({ name: 'test-client', version: '0.0.0' }, { capabilities: roots === undefined ? {} : { roots: {} } });
-    if (roots !== undefined) client.setRequestHandler(ListRootsRequestSchema, async () => ({ roots: roots.map((root) => ({ uri: pathToFileURL(root).href })) }));
+    if (roots !== undefined) client.setRequestHandler(ListRootsRequestSchema, () => ({ roots: roots.map((root) => ({ uri: pathToFileURL(root).href })) }));
     await client.connect(new StdioClientTransport({ command: process.execPath, args: [BUILT_MCP_SERVER], env: childEnv(home), cwd }));
     return client;
   }
@@ -88,7 +88,7 @@ describe('the MCP server', () => {
     const client = await connect(home, tempDir('cwd'));
     try {
       const tool = (await client.listTools()).tools.find((t) => t.name === 'create_knowledge_item');
-      assert.deepEqual(Object.keys(tool?.inputSchema.properties ?? {}).sort(), ['artifacts', 'references', 'slug', 'summary', 'tags']);
+      assert.deepEqual(Object.keys(tool?.inputSchema.properties ?? {}).sort(), ['artifacts', 'references', 'slug', 'summary', 'supersedes', 'tags']);
       assert.doesNotMatch(JSON.stringify(tool?.inputSchema), /project/i);
     } finally {
       await client.close();
@@ -148,7 +148,7 @@ describe('the MCP server', () => {
       assert.equal(await create(second, 'old'), 'Successfully created/updated knowledge item: old (Project: inner)');
       assert.deepEqual([projectOf(home, 'a'), projectOf(home, 'old')], ['@scope/app-name', 'inner']);
       const listed = (await second.callTool({ name: 'list_knowledge_items', arguments: { projectName: '@scope/app-name' } })) as { content: Array<{ text: string }> };
-      assert.deepEqual((JSON.parse(listed.content[0]?.text ?? '[]') as Array<{ slug: string }>).map((entry) => entry.slug), ['a']);
+      assert.deepEqual((JSON.parse(listed.content[0]?.text ?? '{}') as { items: Array<{ slug: string }> }).items.map((entry) => entry.slug), ['a']);
     } finally {
       await second.close();
     }

@@ -5,15 +5,18 @@ import fs, { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { leftovers, snapshot, tempDir } from './helpers.js';
+import { leftovers, metadataOf, snapshot, tempDir } from './helpers.js';
 import { KiService } from '../src/index.js';
 
 const canTest = process.platform !== 'win32' && process.getuid?.() !== 0;
 const hasFlags = process.platform === 'darwin';
 
+/** The store without the item's .history: an update saves the old version there before it starts, failed or not. */
+const itemFiles = (home: string): Record<string, string> => Object.fromEntries(Object.entries(snapshot(home)).filter(([name]) => !name.split(path.sep).includes('.history')));
+
 async function item(home: string): Promise<Record<string, string>> {
   await new KiService({ home }).upsertKnowledgeItem({ slug: 'x', summary: 'old', projectName: 'p', artifacts: [{ name: 'a.md', content: 'A' }, { name: 'b.md', content: 'B' }] });
-  return snapshot(home);
+  return itemFiles(home);
 }
 const update = (home: string): Promise<unknown> =>
   new KiService({ home }).upsertKnowledgeItem({
@@ -33,7 +36,7 @@ describe('an update that fails half-way', () => {
     } finally {
       execFileSync('chflags', ['nouchg', locked]);
     }
-    assert.deepEqual(snapshot(home), before);
+    assert.deepEqual(itemFiles(home), before);
     assert.deepEqual(leftovers(home), []);
   });
 
@@ -47,7 +50,7 @@ describe('an update that fails half-way', () => {
     } finally {
       execFileSync('chflags', ['nouchg', locked]);
     }
-    assert.deepEqual(snapshot(home), before);
+    assert.deepEqual(itemFiles(home), before);
     assert.deepEqual(leftovers(home), []);
   });
 
@@ -60,7 +63,7 @@ describe('an update that fails half-way', () => {
     } finally {
       chmodSync(path.join(home, 'x'), 0o755);
     }
-    assert.deepEqual(snapshot(home), before);
+    assert.deepEqual(itemFiles(home), before);
     assert.deepEqual(leftovers(home), []);
   });
 });
@@ -117,7 +120,11 @@ describe('an update whose undo fails too', () => {
       const check = await new KiService({ home }).validateKnowledgeItem('x');
       assert.deepEqual(check.errors, [`an update failed half-way and the item may be partly updated: the old copies are in ${path.basename(kept)} in the store folder. Compare them with the item, then delete that folder`]);
       rmSync(kept, { recursive: true });
-      assert.deepEqual((await new KiService({ home }).validateKnowledgeItem('x')).errors, []);
+      // a.md still holds the new text beside the old metadata.json: contentHash shows it, and names the saved version.
+      const [version] = await new KiService({ home }).listHistory('x');
+      assert.deepEqual((await new KiService({ home }).validateKnowledgeItem('x')).errors, [
+        `the summary or artifacts do not match contentHash: an update was stopped half-way, or a file was changed by hand. If no update is going on, restore the newest saved version with "knowledge-items restore x ${version?.version}", or, if the files were changed on purpose, save the item again to record them`,
+      ]);
     } finally {
       execFileSync('chflags', ['nouchg', a, b]);
     }
@@ -132,7 +139,7 @@ describe('an update whose undo fails too', () => {
       const kept = await keptAfter(home, updateThree(home));
       assert.deepEqual(readdirSync(kept), ['a.md']);
       assert.equal(readFileSync(path.join(kept, 'a.md'), 'utf8'), 'A');
-      assert.equal(JSON.parse(readFileSync(path.join(home, 'x', 'metadata.json'), 'utf8')).summary, 'old');
+      assert.equal(metadataOf(home, 'x').summary, 'old');
       assert.deepEqual(readdirSync(home).sort(), [path.basename(kept), 'x']);
     } finally {
       chmodSync(dir, 0o755);
@@ -153,7 +160,7 @@ describe('an update whose undo fails too', () => {
     await assert.rejects(updateThree(home), /^KiError: The artifact "b\.md" cannot be written: artifacts\/b\.md in "x" is not a regular file\.$/);
     assert.equal(readFileSync(path.join(home, 'x', 'artifacts', 'a.md'), 'utf8'), 'A');
     assert.equal(readFileSync(path.join(home, 'x', 'artifacts', 'c.md'), 'utf8'), 'C');
-    assert.equal(JSON.parse(readFileSync(path.join(home, 'x', 'metadata.json'), 'utf8')).summary, 'old');
+    assert.equal(metadataOf(home, 'x').summary, 'old');
     assert.deepEqual(leftovers(home), []);
     assert.ok(existsSync(b));
   });

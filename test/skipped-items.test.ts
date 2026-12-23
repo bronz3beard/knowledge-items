@@ -30,7 +30,7 @@ const skippedText = `${notListed} A person can see why by running the validate c
 describe('a list with folders that are not items', () => {
   it('the library names the folders it passed over', async () => {
     const report = await new KiService({ home: await storeWithBrokenFolders() }).listKnowledgeItemsReport();
-    assert.deepEqual(report, { items: [{ slug: 'good', summary: 'Good', projectName: 'example-project' }], skipped: ['Not_A_Slug', 'broken', 'half'] });
+    assert.deepEqual(report, { items: [{ slug: 'good', summary: 'Good', projectName: 'example-project' }], skipped: ['Not_A_Slug', 'broken', 'half'], total: 1, nextOffset: null });
   });
 
   it('the command lists the good item and says on stderr how many it passed over', async () => {
@@ -46,14 +46,14 @@ describe('a list with folders that are not items', () => {
     try {
       const listed = (await client.callTool({ name: 'list_knowledge_items', arguments: {} })) as { content: Array<{ text: string }>; isError: boolean };
       assert.equal(listed.isError, false);
-      assert.deepEqual(JSON.parse(listed.content[0]?.text ?? ''), [{ slug: 'good', summary: 'Good', projectName: 'example-project' }]);
+      assert.deepEqual(JSON.parse(listed.content[0]?.text ?? ''), { items: [{ slug: 'good', summary: 'Good', projectName: 'example-project' }], total: 1, nextOffset: null });
       assert.equal(listed.content[1]?.text, skippedText);
     } finally {
       await client.close();
     }
   });
 
-  it('one folder is named in the singular, and a store with none says nothing', async () => {
+  it('one folder is named in the singular, and a store with none says nothing', () => {
     const home = tempDir('store');
     mkdirSync(path.join(home, 'half'));
     const one = spawnSync(process.execPath, [BUILT_CLI, 'list'], { env: childEnv(home), encoding: 'utf8' });

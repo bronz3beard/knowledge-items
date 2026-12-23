@@ -4,7 +4,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { chmodSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { BUILT_CLI, PACKAGE_ROOT, childEnv, tempDir } from './helpers.js';
+import { BUILT_CLI, childEnv, type ListPage, PACKAGE_ROOT, parseJson, readJson, tempDir } from './helpers.js';
 import { KiService, formatKnowledgeItem } from '../src/index.js';
 
 const canTest = process.platform !== 'win32' && process.getuid?.() !== 0;
@@ -78,7 +78,8 @@ describe('no permission is not "missing"', () => {
     await new KiService({ home }).upsertKnowledgeItem({ slug: 'x', summary: 's', artifacts: [] });
     chmodSync(home, 0o000);
     try {
-      for (const args of [['list'], ['read', 'x'], ['approve', 'x', '--status', 'draft'], ['validate'], ['validate', 'x']]) {
+      // approve is left out: without a terminal it refuses before it looks at the store (approve-gate.test.ts).
+      for (const args of [['list'], ['read', 'x'], ['validate'], ['validate', 'x']]) {
         const result = run(home, args);
         assert.equal(result.code, 1, args.join(' '));
         assert.equal(result.err, `The store folder ${home} cannot be read (permission denied). Check that path and its permissions, or use another store folder (KI_HOME).\n`, args.join(' '));
@@ -102,7 +103,7 @@ describe('fields that are not set', () => {
     writeFileSync(path.join(home, 'bare', 'metadata.json'), JSON.stringify({ projectName: 'p' }));
     assert.deepEqual(await new KiService({ home }).listKnowledgeItems(), [{ slug: 'bare', summary: undefined, projectName: 'p' }]);
     assert.equal(run(home, ['list']).out, 'bare\tp\t-\n');
-    assert.deepEqual(JSON.parse(run(home, ['list', '--json']).out), [{ slug: 'bare', projectName: 'p' }]);
+    assert.deepEqual(parseJson<ListPage>(run(home, ['list', '--json']).out).items, [{ slug: 'bare', projectName: 'p' }]);
   });
 });
 
@@ -116,10 +117,12 @@ describe('a metadata.json that starts with a byte order mark', () => {
     writeFileSync(file, text);
     assert.equal((await service.readKnowledgeItem('marked'))?.metadata.summary, 'With a mark');
     assert.equal((await service.listKnowledgeItems()).length, 1);
-    assert.deepEqual(await service.validateKnowledgeItem('marked'), { slug: 'marked', ok: true, errors: [], warnings: [] });
+    const { advice, ...result } = await service.validateKnowledgeItem('marked');
+    assert.deepEqual(result, { slug: 'marked', ok: true, errors: [], warnings: [] });
+    assert.ok(advice.some((line) => line.startsWith('metadata.json has no contentHash')), 'written by hand, without a hash');
     assert.equal(readFileSync(file, 'utf8'), text);
     await service.upsertKnowledgeItem({ slug: 'marked', summary: 'Updated', artifacts: [] });
-    assert.equal(JSON.parse(readFileSync(file, 'utf8')).summary, 'Updated');
+    assert.equal(readJson(file).summary, 'Updated');
   });
 });
 

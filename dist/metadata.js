@@ -1,7 +1,8 @@
 // Checking values: what a caller gives a write, and what metadata.json holds. Nothing here touches the disk.
-import { assertArtifactName, assertSlug } from './paths.js';
+import { HASH_PATTERN } from './content.js';
+import { assertArtifactName, assertSlug, isValidSlug } from './paths.js';
 import { quoted } from './text.js';
-import { APPROVAL_STATUSES, KiError } from './types.js';
+import { APPROVAL_STATUSES, KiError, MAX_LIST_LIMIT, } from './types.js';
 /** A plain object: not null, not an array. JSON objects from disk and call inputs are checked with it. */
 export const isRecord = (value) => typeof value === 'object' && value !== null && !Array.isArray(value);
 const isStringList = (value) => Array.isArray(value) && value.every((v) => typeof v === 'string');
@@ -12,9 +13,9 @@ export const parseJson = (text) => JSON.parse(text.charCodeAt(0) === 0xfeff ? te
 export function refusal(o) {
     const edit = `edit ${o.slug}/metadata.json`;
     const sentences = o.problems.map((problem) => {
-        const field = (problem.split(/[ .]/)[0] ?? '');
+        const field = problem.split(/[ .]/)[0] ?? '';
         let wayOut;
-        if (['projectName', 'references', 'tags'].includes(field))
+        if (['projectName', 'references', 'tags', 'supersedes'].includes(field))
             wayOut = o.call === 'update' ? `give ${field} in the update` : `give ${field} in an update first`;
         else if (field === 'approval')
             wayOut = 'run approve for this item first';
@@ -71,6 +72,35 @@ export function checkInput(input, key) {
         throw new KiError('references must be a list of strings.');
     if (input.tags !== undefined && !isStringList(input.tags))
         throw new KiError('tags must be a list of strings.');
+    if (input.supersedes !== undefined) {
+        if (!Array.isArray(input.supersedes) || !input.supersedes.every(isValidSlug))
+            throw new KiError('supersedes must be a list of slugs.');
+        if (input.supersedes.includes(input.slug))
+            throw new KiError('An item cannot supersede itself.');
+    }
+}
+const isWhole = (value, min, max = Infinity) => typeof value === 'number' && Number.isInteger(value) && value >= min && value <= max;
+/** Refuses list options of the wrong type or out of range, before anything is read. */
+export function checkListOptions(options) {
+    if (!isRecord(options))
+        throw new KiError('The list options must be an object.');
+    if (options.projectName !== undefined && typeof options.projectName !== 'string')
+        throw new KiError('projectName must be a string.');
+    if (options.tags !== undefined && !isStringList(options.tags))
+        throw new KiError('tags must be a list of strings.');
+    if (options.query !== undefined && typeof options.query !== 'string')
+        throw new KiError('query must be a string.');
+    if (options.limit !== undefined && !isWhole(options.limit, 1, MAX_LIST_LIMIT))
+        throw new KiError(`limit must be a whole number from 1 to ${MAX_LIST_LIMIT}.`);
+    if (options.offset !== undefined && !isWhole(options.offset, 0))
+        throw new KiError('offset must be a whole number of 0 or more.');
+    if (options.includeSuperseded !== undefined && typeof options.includeSuperseded !== 'boolean')
+        throw new KiError('includeSuperseded must be true or false.');
+}
+/** Refuses validate options out of range. */
+export function checkValidateOptions(options) {
+    if (options.staleDays !== undefined && !isWhole(options.staleDays, 1))
+        throw new KiError('staleDays must be a whole number of 1 or more.');
 }
 /** Checks a parsed metadata.json against format v1. Errors break the format; warnings hide the item from some readers. */
 export function validateMetadata(value) {
@@ -99,6 +129,11 @@ export function validateMetadata(value) {
         if (value[field] !== undefined && !isStringList(value[field]))
             errors.push(`${field} must be a list of strings`);
     }
+    if (value.supersedes !== undefined && !(Array.isArray(value.supersedes) && value.supersedes.every(isValidSlug)))
+        errors.push('supersedes must be a list of slugs');
+    if (value.contentHash !== undefined && !(typeof value.contentHash === 'string' && HASH_PATTERN.test(value.contentHash))) {
+        errors.push('contentHash must be "sha256:" and 64 lowercase hex digits');
+    }
     if (value.approval !== undefined) {
         const approval = value.approval;
         if (!isRecord(approval))
@@ -110,6 +145,9 @@ export function validateMetadata(value) {
                 errors.push('approval.by must be a non-empty string');
             if (approval.timestamp !== undefined && typeof approval.timestamp !== 'string')
                 errors.push('approval.timestamp must be a string');
+            if (approval.approvedHash !== undefined && !(typeof approval.approvedHash === 'string' && HASH_PATTERN.test(approval.approvedHash))) {
+                errors.push('approval.approvedHash must be "sha256:" and 64 lowercase hex digits');
+            }
         }
     }
     return { errors, warnings };

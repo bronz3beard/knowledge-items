@@ -1,8 +1,9 @@
 // `npm run verify`: the one command that checks the whole package. It
 //   1. compiles the sources into a scratch folder,
 //   2. fails if that output differs from the dist/ folder kept in the repository,
-//   3. runs the tests,
-//   4. scans every file (not node_modules, not build scratch, not .git) for things that must not be published:
+//   3. lints src/, test/ and scripts/ (eslint.config.mjs),
+//   4. runs the tests and fails when coverage drops below the thresholds in the "coverage" script of package.json,
+//   5. scans every file (not node_modules, not build scratch, not .git) for things that must not be published:
 //      secret-like strings, absolute home paths, and any extra private words you give it (see scripts/scan.mjs).
 import { spawnSync } from 'node:child_process';
 import { readFileSync, rmSync } from 'node:fs';
@@ -18,11 +19,17 @@ function fail(message) {
 }
 
 function step(n, title) {
-  console.log(`\n[${n}/4] ${title}`);
+  console.log(`\n[${n}/5] ${title}`);
 }
 
+// On Windows, npm is a .cmd file that only a shell can start. A shell gets one command line: passing an argument
+// list together with `shell: true` is deprecated (DEP0190).
 function run(command, args) {
-  const result = spawnSync(command, args, { cwd: ROOT, stdio: 'inherit', shell: process.platform === 'win32' });
+  const options = { cwd: ROOT, stdio: 'inherit' };
+  const result =
+    process.platform === 'win32'
+      ? spawnSync([command, ...args].map((part) => `"${part}"`).join(' '), { ...options, shell: true })
+      : spawnSync(command, args, options);
   return result.status === 0;
 }
 
@@ -55,10 +62,14 @@ if (dist.problems.length > 0) {
 }
 console.log(`ok: ${dist.count} files, identical`);
 
-step(3, 'Run the tests');
-if (!run('npm', ['test', '--silent'])) fail('a test failed.');
+step(3, 'Lint the sources, the tests and the scripts');
+if (!run('npm', ['run', 'lint', '--silent'])) fail('the linter found a problem.');
+console.log('ok');
 
-step(4, 'Scan the files for secrets, home paths and extra private words');
+step(4, 'Run the tests and check coverage');
+if (!run('npm', ['run', 'coverage', '--silent'])) fail('a test failed or coverage is below a threshold.');
+
+step(5, 'Scan the files for secrets, home paths and extra private words');
 if (!runScan(ROOT)) fail('the scan found something that must not be published.');
 
-console.log('\nverify: all 4 checks passed');
+console.log('\nverify: all 5 checks passed');

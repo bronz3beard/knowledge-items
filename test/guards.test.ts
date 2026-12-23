@@ -4,10 +4,9 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { BUILT_CLI, PACKAGE_ROOT, childEnv, tempDir } from './helpers.js';
+import { BUILT_CLI, childEnv, PACKAGE_ROOT, parseJson, readJson, tempDir } from './helpers.js';
 import { KiService, validateMetadata, type KiApproval } from '../src/index.js';
 
-const readJson = (file: string): Record<string, unknown> => JSON.parse(readFileSync(file, 'utf8'));
 
 describe('the store folder', () => {
   it('must be an absolute path when given to the service', () => {
@@ -37,7 +36,8 @@ describe('a write never produces metadata that validate rejects', () => {
     const approval = { status: 'human-approved', by: 'lead', timestamp: '2026-01-02T03:04:05.000Z', extra: 1 } as unknown as KiApproval;
     await service.upsertKnowledgeItem({ slug: 'x', summary: 's', projectName: 'p', artifacts: [], approval });
     const onDisk = readJson(path.join(home, 'x', 'metadata.json'));
-    assert.deepEqual(onDisk.approval, { status: 'human-approved', by: 'lead', timestamp: '2026-01-02T03:04:05.000Z' });
+    // approvedHash is not taken from the caller: it is the hash of the content this write leaves.
+    assert.deepEqual(onDisk.approval, { status: 'human-approved', by: 'lead', timestamp: '2026-01-02T03:04:05.000Z', approvedHash: onDisk.contentHash });
     assert.deepEqual(validateMetadata(onDisk), { errors: [], warnings: [] });
   });
 
@@ -111,10 +111,10 @@ describe('validate warns about what a strict reader refuses', () => {
 
 describe('dates: schema and code say the same', () => {
   it('the schema does not promise a stricter format than the code checks', () => {
-    const schema = JSON.parse(readFileSync(path.join(PACKAGE_ROOT, 'spec', 'metadata.schema.json'), 'utf8'));
+    const schema = parseJson<{ properties: Record<string, { format?: string; pattern?: string }> }>(readFileSync(path.join(PACKAGE_ROOT, 'spec', 'metadata.schema.json'), 'utf8'));
     for (const field of ['createdAt', 'updatedAt']) {
-      assert.equal(schema.properties[field].format, undefined, `${field} has no "format"`);
-      assert.equal(schema.properties[field].pattern, '^\\d{4}-\\d{2}-\\d{2}T');
+      assert.equal(schema.properties[field]?.format, undefined, `${field} has no "format"`);
+      assert.equal(schema.properties[field]?.pattern, '^\\d{4}-\\d{2}-\\d{2}T');
     }
     // What the code has always accepted still passes: no time zone, no fraction.
     assert.deepEqual(validateMetadata({ summary: 's', createdAt: '2026-01-02T03:04:05', updatedAt: '2026-01-02T03:04', projectName: 'p' }).errors, []);

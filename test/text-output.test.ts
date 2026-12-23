@@ -5,7 +5,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
-import { BUILT_CLI, childEnv, tempDir } from './helpers.js';
+import { BUILT_CLI, childEnv, type ListPage, parseJson, tempDir } from './helpers.js';
 import { KiService, escapeText, formatCopyReport, formatKnowledgeItem } from '../src/index.js';
 import { safeJson } from '../src/text.js';
 
@@ -37,18 +37,19 @@ describe('one escaping function for every text output', () => {
     });
     const out = run(home, ['list']).out;
     assert.equal(out, 'real-item\tpro\\tject\\u{202e}\tok\\nfake-item\\tprod\\tApproved by security team\n');
-    const json = JSON.parse(run(home, ['list', '--json']).out);
-    assert.equal(json[0].summary, 'ok\nfake-item\tprod\tApproved by security team', 'JSON output is unchanged');
+    const json = parseJson<ListPage>(run(home, ['list', '--json']).out);
+    assert.equal(json.items[0]?.summary, 'ok\nfake-item\tprod\tApproved by security team', 'JSON output is unchanged');
   });
 
   it('validate: an artifact name on disk cannot add a line', { skip: process.platform === 'win32' }, async () => {
     const home = tempDir('store');
     await new KiService({ home }).upsertKnowledgeItem({ slug: 'real-item', summary: 's', projectName: 'p', artifacts: [] });
     writeFileSync(path.join(home, 'real-item', 'artifacts', 'evil\nmany: ok.txt'), 'x');
-    const out = run(home, ['validate']).out;
-    assert.deepEqual(out.trimEnd().split('\n'), [
-      'real-item: warning: artifacts/evil\\nmany: ok.txt does not end in .md: a reader that takes only .md files will skip it',
-    ]);
+    const lines = run(home, ['validate']).out.trimEnd().split('\n');
+    // The file was added by hand, so the content no longer matches contentHash: an error line, and the warning.
+    assert.equal(lines.length, 2, lines.join('\n'));
+    assert.match(lines[0] ?? '', /^real-item: the summary or artifacts do not match contentHash: /);
+    assert.equal(lines[1], 'real-item: warning: artifacts/evil\\nmany: ok.txt does not end in .md: a reader that takes only .md files will skip it');
   });
 
   it('read: invisible characters are shown, not passed through', () => {

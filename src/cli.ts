@@ -4,10 +4,11 @@
 import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
+import { assertTerminal, confirmBySlug } from './confirm.js';
 import { storeIsMissing } from './files.js';
-import { formatKnowledgeItem, noStoreNote, skippedNote } from './format.js';
+import { formatKnowledgeItem, mismatchNote, noStoreNote, similarNote, skippedNote, supersededNote } from './format.js';
 import { deriveProjectName } from './project.js';
-import { resolveKiHome } from './paths.js';
+import { assertSlug, resolveKiHome } from './paths.js';
 import { notFoundMessage } from './read.js';
 import { KiService } from './store.js';
 import { KiError, type ApprovalStatus, type KiValidation } from './types.js';
@@ -17,15 +18,24 @@ import { VERSION } from './version.js';
 const USAGE = `Usage: knowledge-items <command> [options]
 
 Commands:
-  list [--project <name>]                 List the items in the store
+  list                                    List the items in the store, 50 at a time
+       [--query <words>]                    only items with these words in the slug, tags or summary, best first
+       [--tag <tag>]...                     only items with every one of these tags
+       [--project <name>]                   only items of this project
+       [--limit <n>] [--offset <n>]         page size (1 to 200, default 50) and items to pass over
+       [--include-superseded]               also items that another item supersedes
   read <slug>                             Print one item and its artifacts
   create <slug> --summary <text>          Create an item, or update the one with that slug
          [--artifact <file>]...             a file to store as an artifact, under its own name (repeatable)
          [--project <name>]                 the project; default: worked out from this folder
          [--tag <tag>]... [--reference <text>]...
-  approve <slug> --status <status>        Set the approval state: draft, human-approved or rejected
-          [--by <who>]
-  validate [<slug>]                       Check one item, or every item, against format v1
+         [--supersedes <slug>]...           an item this one replaces (repeatable)
+  approve <slug> --status <status>        Set the approval state: draft, human-approved or rejected.
+          [--by <who>]                      Only at a terminal: it asks you to type the slug.
+  history <slug>                          List the saved earlier versions of an item, newest first
+  restore <slug> <version>                Put a saved version back; its approval becomes draft
+  validate [<slug>] [--stale-days <n>]    Check one item, or every item; an item not updated in
+                                          n days (default 180) is due for review
 
 Options:
   --json       Print the result as JSON
@@ -40,6 +50,13 @@ const printJson = (value: unknown): void => print(safeJson(value));
 /** A message for a person: stderr, so that stdout holds only the result, also with --json. */
 const note = (value: string): void => void process.stderr.write(`${value}\n`);
 
+/** A whole number typed on the command line, for an option that takes one. */
+function wholeNumber(value: string | undefined, option: string): number | undefined {
+  if (value === undefined) return undefined;
+  if (!/^\d+$/.test(value)) throw new UsageError(`${option} takes a whole number.`);
+  return Number(value);
+}
+
 function needSlug(positionals: string[]): string {
   const slug = positionals[1];
   if (slug === undefined || positionals.length > 2) throw new UsageError(`"${positionals[0]}" takes one slug.`);
@@ -52,6 +69,7 @@ function validationLines(results: KiValidation[]): string {
       r.ok && r.warnings.length === 0 ? `${escapeText(r.slug)}: ok` : undefined,
       ...r.errors.map((e) => `${escapeText(r.slug)}: ${escapeText(e)}`),
       ...r.warnings.map((w) => `${escapeText(r.slug)}: warning: ${escapeText(w)}`),
+      ...r.advice.map((a) => `${escapeText(r.slug)}: advice: ${escapeText(a)}`),
     ])
     .filter((line) => line !== undefined)
     .join('\n');
@@ -83,6 +101,12 @@ async function main(argv: string[]): Promise<number> {
         reference: { type: 'string', multiple: true },
         status: { type: 'string' },
         by: { type: 'string' },
+        query: { type: 'string' },
+        limit: { type: 'string' },
+        offset: { type: 'string' },
+        'include-superseded': { type: 'boolean', default: false },
+        supersedes: { type: 'string', multiple: true },
+        'stale-days': { type: 'string' },
       },
     });
   } catch (error) {
@@ -102,11 +126,24 @@ async function main(argv: string[]): Promise<number> {
   switch (positionals[0]) {
     case 'list': {
       if (positionals.length > 1) throw new UsageError('"list" takes no slug.');
-      const { items, skipped } = await service.listKnowledgeItemsReport(values.project);
-      if (values.json) printJson(items);
+      const offset = wholeNumber(values.offset, '--offset');
+      const { items, skipped, total, nextOffset } = await service.listKnowledgeItemsReport({
+        projectName: values.project,
+        tags: values.tag,
+        query: values.query,
+        limit: wholeNumber(values.limit, '--limit'),
+        offset,
+        includeSuperseded: values['include-superseded'],
+      });
+      if (values.json) printJson({ items, total, nextOffset });
       else if (items.length > 0) print(items.map((i) => [i.slug, i.projectName ?? '-', i.summary ?? '-'].map(escapeText).join('\t')).join('\n'));
+      if (nextOffset !== null) note(`Showing ${(offset ?? 0) + 1} to ${nextOffset} of ${total} items. For more, add --offset ${nextOffset}.`);
       const skippedLine = skippedNote(skipped, 'cli');
       if (skippedLine !== undefined) note(skippedLine);
+      const mismatchLine = mismatchNote(items.filter((i) => i.integrity === 'mismatch').map((i) => i.slug), 'cli');
+      if (mismatchLine !== undefined) note(mismatchLine);
+      const supersededLine = values['include-superseded'] ? undefined : supersededNote(items);
+      if (supersededLine !== undefined) note(supersededLine);
       if (items.length === 0 && (await storeIsMissing(service.home))) note(noStoreNote(service.home));
       return 0;
     }
@@ -137,22 +174,47 @@ async function main(argv: string[]): Promise<number> {
         defaultProjectName: await deriveProjectName(process.cwd()),
         tags: values.tag,
         references: values.reference,
+        supersedes: values.supersedes,
       });
-      if (values.json) printJson({ slug: item.slug, metadata: item.metadata, artifacts: artifacts.map((a) => a.name) });
+      if (values.json) printJson({ slug: item.slug, metadata: item.metadata, artifacts: artifacts.map((a) => a.name), ...(item.similar ? { similar: item.similar } : {}) });
       else print(escapeText(`Created or updated knowledge item: ${item.slug}`));
+      if (item.similar !== undefined) note(similarNote(item.similar, 'cli'));
       return 0;
     }
     case 'approve': {
       const slug = needSlug(positionals);
       if (values.status === undefined) throw new UsageError('"approve" needs --status <draft|human-approved|rejected>.');
+      // A person, not a program: a terminal on both ends, and the slug typed by hand.
+      assertTerminal(process);
+      assertSlug(slug);
+      if (!(await confirmBySlug({ slug, status: escapeText(values.status), input: process.stdin, output: process.stderr }))) {
+        throw new KiError(`What was typed is not "${slug}", so the approval was not changed.`);
+      }
       await service.setApproval(slug, values.status as ApprovalStatus, values.by);
       if (values.json) printJson({ slug, status: values.status });
       else print(escapeText(`Approval of ${slug} is now ${values.status}.`));
       return 0;
     }
+    case 'history': {
+      const slug = needSlug(positionals);
+      const versions = await service.listHistory(slug);
+      if (values.json) printJson(versions);
+      else if (versions.length > 0) print(versions.map((v) => [v.version, v.updatedAt ?? '-', v.summary ?? '-'].map(escapeText).join('\t')).join('\n'));
+      else note(escapeText(`"${slug}" has no saved versions yet: one is kept each time the item is updated.`));
+      return 0;
+    }
+    case 'restore': {
+      const [, slug, version] = positionals;
+      if (slug === undefined || version === undefined || positionals.length > 3) throw new UsageError('"restore" takes a slug and a version.');
+      const item = await service.restoreKnowledgeItem(slug, version);
+      if (values.json) printJson({ slug: item.slug, version, metadata: item.metadata, artifacts: item.artifacts.map((a) => a.name) });
+      else print(escapeText(`Restored ${slug} to version ${version}. Its approval is now draft.`));
+      return 0;
+    }
     case 'validate': {
       if (positionals.length > 2) throw new UsageError('"validate" takes at most one slug.');
-      const results = positionals[1] === undefined ? await service.validateAll() : [await service.validateKnowledgeItem(positionals[1])];
+      const options = { staleDays: wholeNumber(values['stale-days'], '--stale-days') };
+      const results = positionals[1] === undefined ? await service.validateAll(options) : [await service.validateKnowledgeItem(positionals[1], options)];
       if (values.json) printJson(results);
       else if (results.length > 0) print(validationLines(results));
       if (results.length === 0 && (await storeIsMissing(service.home))) note(noStoreNote(service.home));
