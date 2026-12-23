@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/bronz3beard/knowledge-items/compare/v1.2.0...v1.2.1) (2026-12-23)
+
+
+### Bug Fixes
+
+* the copy ignores Antigravity's timestamps.json, so an item that was only opened is not a conflict ([#4](https://github.com/bronz3beard/knowledge-items/issues/4)) ([c661d2d](https://github.com/bronz3beard/knowledge-items/commit/c661d2d2cb7a28d5eae7efe8b13351e8d59eb13f))
+
 ## [1.2.0](https://github.com/bronz3beard/knowledge-items/compare/v1.1.0...v1.2.0) (2026-12-23)
 
 
