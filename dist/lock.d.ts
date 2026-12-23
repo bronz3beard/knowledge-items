@@ -4,6 +4,8 @@ export declare const LOCK_PREFIX = ".lock-";
 export declare const CLEAR_PREFIX = ".clear-";
 /** How long a write waits for the lock before it gives up. */
 export declare const LOCK_WAIT_MS = 10000;
+/** The file in a lock folder that says who holds it. copy.ts keeps its hands off a temp folder that holds one. */
+export declare const OWNER_FILE = "owner.json";
 /** How a write waits for an item's lock. */
 export interface LockOptions {
     /** The longest wait, in milliseconds. Default: `LOCK_WAIT_MS`. */

@@ -19,6 +19,8 @@ export declare const READER_MAX_ARTIFACTS = 50;
 export declare const TEMP_PREFIX = ".tmp-";
 /** Old copies that a failed update could not put back: `.kept.<slug>.<id>` in the store root. A dot is not in any slug. */
 export declare const KEPT_PREFIX = ".kept.";
+/** A leftover temp folder the copy has claimed for removal: `.sweep-<id>` in the store root. No other code makes one. */
+export declare const SWEEP_PREFIX = ".sweep-";
 /** One of the approval labels in `APPROVAL_STATUSES`. */
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
 /** The approval record in metadata.json. An approval replaces the whole record. */
@@ -119,7 +121,7 @@ export interface KiValidation extends MetadataCheck {
 }
 /** How to make a `KiService`. Every field is optional. */
 export interface KiServiceOptions {
-    /** The store folder. Default: `resolveKiHome()`. */
+    /** The store folder. Default: `resolveKiHome()`, read by each call, not when the service is made. */
     home?: string;
     /** The clock, for tests. */
     now?: () => Date;
@@ -160,4 +162,12 @@ export declare class KiError extends Error {
     constructor(message: string, options?: {
         withoutPath?: string;
     });
+}
+/**
+ * The `KI_HOME` setting itself cannot be used, for example it is not an absolute path. A caller for whom items are
+ * optional can tell it from every other refusal and go on without items. A store folder that cannot be made or read
+ * is a plain `KiError`: that happens with a folder given in code too.
+ */
+export declare class KiHomeError extends KiError {
+    name: string;
 }

@@ -1,4 +1,4 @@
-/** The store folder: `KI_HOME` when set, else `.knowledge-items` in the home folder. */
+/** The store folder: `KI_HOME` when set, else `.knowledge-items` in the home folder. Throws a `KiHomeError` for a bad `KI_HOME`. */
 export declare function resolveKiHome(env?: Record<string, string | undefined>): string;
 /** The store folder must be absolute: a relative one would depend on where the caller happens to run. */
 export declare function assertAbsoluteHome(home: unknown): asserts home is string;

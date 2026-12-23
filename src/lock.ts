@@ -21,7 +21,8 @@ export const CLEAR_PREFIX = '.clear-';
 /** How long a write waits for the lock before it gives up. */
 export const LOCK_WAIT_MS = 10_000;
 const RETRY_MS = 20;
-const OWNER_FILE = 'owner.json';
+/** The file in a lock folder that says who holds it. copy.ts keeps its hands off a temp folder that holds one. */
+export const OWNER_FILE = 'owner.json';
 /** Never through a link, and never waiting on a pipe. (Windows has neither flag.) */
 const OWNER_OPEN = fsConstants.O_RDONLY | (fsConstants.O_NOFOLLOW ?? 0) | (fsConstants.O_NONBLOCK ?? 0);
 const OWNER_MAX_BYTES = 4096;

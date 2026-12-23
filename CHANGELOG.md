@@ -82,7 +82,10 @@ First release.
   `<slug>/artifacts/*.md` in one store folder, with a written spec and a JSON
   Schema.
 - A library: list, read, create or update, approve, validate.
-- The store folder is `KI_HOME`, or `~/.knowledge-items` when it is not set.
+- The store folder is `KI_HOME`, or `~/.knowledge-items` when it is not set
+  or is empty. `KI_HOME` is read by each call, not when a `KiService` is made, so a bad
+  value fails that call only. It throws a `KiHomeError`, a kind of
+  `KiError`, so a caller for whom items are optional can go on without them.
 - An update merges: it keeps every metadata field and every artifact it was not
   asked to change.
 - Every slug must match `^[a-z0-9][a-z0-9-]{0,99}$`, and every artifact name
@@ -100,7 +103,11 @@ First release.
 - A change to the summary or to an artifact of an approved item makes it a
   draft again.
 - `copyItemsFromRoots`: copies items from folders the caller names into the
-  store, without overwriting anything.
+  store, without overwriting anything. A store item changed since it was
+  copied is reported as newer (`storeNewer`), not as a conflict, so it is not
+  named on every run. It first removes the temp folders a stopped copy or
+  create left, once they are 10 minutes old (`removedTemps`). Runs at once
+  report each removed folder once.
 - A command line: `knowledge-items list | read | create | approve | validate`,
   each with `--json`.
 - A stdio MCP server with four tools: `list_knowledge_items`,

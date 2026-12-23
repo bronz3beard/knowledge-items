@@ -1,11 +1,12 @@
 // The copy must finish whatever it meets: one bad entry is reported and the rest is still copied.
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { chmodSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
+import { randomUUID } from 'node:crypto';
+import { chmodSync, lutimesSync, mkdirSync, readdirSync, symlinkSync, utimesSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { leftovers, tempDir } from './helpers.js';
-import { copyItemsFromRoots } from '../src/index.js';
+import { copyItemsFromRoots, formatCopyReport } from '../src/index.js';
 
 function writeItem(root: string, slug: string): void {
   mkdirSync(path.join(root, slug, 'artifacts'), { recursive: true });
@@ -120,5 +121,76 @@ describe('a store the copy cannot make stops the run', () => {
       name: 'KiError',
       message: `The store folder ${home} cannot exist: a part of its path is a file. Move that file, or use another store folder (KI_HOME).`,
     });
+  });
+});
+
+describe('temp folders a stopped copy left', () => {
+  it('removes an old one, but not a fresh one, a link, a file, a lock on its way out, an update temp or another name', async () => {
+    const home = tempDir('store');
+    const outside = tempDir('outside');
+    writeFileSync(path.join(outside, 'keep.md'), 'outside');
+    const temp = (): string => `.tmp-${randomUUID()}`;
+    const [stale, fresh, link, file, lock] = [temp(), temp(), temp(), temp(), temp()];
+    // An update's temp folder may hold the only old copies of an item: validate reports it, nothing removes it.
+    const updateTemp = `.tmp-alpha.${randomUUID()}`;
+    const otherName = '.tmp-not-ours';
+    for (const name of [stale, fresh, updateTemp, otherName]) mkdirSync(path.join(home, name, 'old'), { recursive: true });
+    writeFileSync(path.join(home, stale, 'old', 'half.md'), 'half');
+    symlinkSync(outside, path.join(home, link));
+    writeFileSync(path.join(home, file), 'half written');
+    // A lock being removed is renamed to a temp name, and a rename keeps its old time: its age says nothing.
+    mkdirSync(path.join(home, lock));
+    writeFileSync(path.join(home, lock, 'owner.json'), '{}');
+    const hourAgo = new Date(Date.now() - 60 * 60 * 1000);
+    for (const name of [stale, updateTemp, otherName, file, lock]) utimesSync(path.join(home, name), hourAgo, hourAgo);
+    lutimesSync(path.join(home, link), hourAgo, hourAgo);
+
+    const report = await copyItemsFromRoots({ roots: [], home });
+    assert.deepEqual(report.removedTemps, [stale]);
+    assert.deepEqual(leftovers(home).sort(), [fresh, link, file, lock, updateTemp, otherName].sort());
+    assert.deepEqual(readdirSync(outside), ['keep.md'], 'the link was not followed');
+    assert.match(formatCopyReport(report), /, removed 1 temp folders$/);
+  });
+
+  const hourAgo = (): Date => new Date(Date.now() - 60 * 60 * 1000);
+
+  it('four runs at once report one old temp folder as removed once in total', async () => {
+    const home = tempDir('store');
+    const stale = `.tmp-${randomUUID()}`;
+    mkdirSync(path.join(home, stale, 'artifacts'), { recursive: true });
+    writeFileSync(path.join(home, stale, 'artifacts', 'a.md'), 'half');
+    utimesSync(path.join(home, stale), hourAgo(), hourAgo());
+    const reports = await Promise.all([1, 2, 3, 4].map(() => copyItemsFromRoots({ roots: [], home })));
+    assert.deepEqual(reports.flatMap((r) => r.removedTemps), [stale]);
+    assert.deepEqual(leftovers(home), []);
+  });
+
+  it('removes an old temp folder that holds a link to a folder outside, and leaves what the link points to', async () => {
+    const home = tempDir('store');
+    const outside = tempDir('outside');
+    writeFileSync(path.join(outside, 'keep.md'), 'outside');
+    const stale = `.tmp-${randomUUID()}`;
+    mkdirSync(path.join(home, stale));
+    symlinkSync(outside, path.join(home, stale, 'linked'));
+    utimesSync(path.join(home, stale), hourAgo(), hourAgo());
+    const report = await copyItemsFromRoots({ roots: [], home });
+    assert.deepEqual(report.removedTemps, [stale]);
+    assert.deepEqual(leftovers(home), []);
+    assert.deepEqual(readdirSync(outside), ['keep.md']);
+  });
+
+  it('keeps an old temp folder when it cannot tell whether a lock owner file is in it', { skip: !notRoot }, async () => {
+    const home = tempDir('store');
+    const closed = `.tmp-${randomUUID()}`;
+    mkdirSync(path.join(home, closed));
+    utimesSync(path.join(home, closed), hourAgo(), hourAgo());
+    chmodSync(path.join(home, closed), 0o000);
+    try {
+      const report = await copyItemsFromRoots({ roots: [], home });
+      assert.deepEqual(report.removedTemps, []);
+      assert.deepEqual(leftovers(home), [closed]);
+    } finally {
+      if (readdirSync(home).includes(closed)) chmodSync(path.join(home, closed), 0o755);
+    }
   });
 });

@@ -89,17 +89,43 @@ describe('copying items from old roots', () => {
     }
   });
 
-  it('never overwrites a slug already in the store, and names it when the two differ', async () => {
+  it('never overwrites a store item changed after the copy, and reports it as newer, not as a conflict', async () => {
     const { roots } = threeOldRoots();
     const home = tempDir('store');
     const service = new KiService({ home });
     await service.upsertKnowledgeItem({ slug: 'alpha', summary: 'Newer alpha', artifacts: [{ name: 'a.md', content: 'newer text' }] });
     const before = snapshot(path.join(home, 'alpha'));
 
-    const report = await copyItemsFromRoots({ roots, home });
-    assert.deepEqual(report.conflicts, ['alpha']);
-    assert.ok(!report.copied.includes('alpha'));
+    for (const run of ['first run', 'second run']) {
+      const report = await copyItemsFromRoots({ roots, home });
+      assert.deepEqual(report.storeNewer, ['alpha'], run);
+      assert.deepEqual(report.conflicts, [], run);
+      assert.ok(!report.copied.includes('alpha'), run);
+    }
     assert.deepEqual(snapshot(path.join(home, 'alpha')), before, 'the item in the store is untouched');
+  });
+
+  it('names a conflict when the old copy is newer, as old with other files, or has no date to compare', async () => {
+    const { roots } = threeOldRoots();
+    const home = tempDir('store');
+    const at = (iso: string): KiService => new KiService({ home, now: () => new Date(iso) });
+    // The old items are dated 2025-05-06T07:08:09.000Z.
+    await at('2024-01-01T00:00:00.000Z').upsertKnowledgeItem({ slug: 'alpha', summary: 'Older alpha', artifacts: [] });
+    await at('2025-05-06T07:08:09.000Z').upsertKnowledgeItem({ slug: 'beta', summary: 'Beta, same age', artifacts: [] });
+    await at('2030-01-01T00:00:00.000Z').upsertKnowledgeItem({ slug: 'broken-json', summary: 'Old one has no metadata', artifacts: [] });
+    await at('2030-01-01T00:00:00.000Z').upsertKnowledgeItem({ slug: 'no-updated-at', summary: 'Old one has no date', artifacts: [] });
+    const kept = ['alpha', 'beta', 'broken-json', 'no-updated-at'];
+    const before = kept.map((slug) => snapshot(path.join(home, slug)));
+
+    const report = await copyItemsFromRoots({ roots, home });
+    assert.deepEqual(report.conflicts, ['alpha', 'broken-json', 'no-updated-at', 'beta']);
+    assert.deepEqual(report.storeNewer, []);
+    assert.deepEqual(report.copied, ['no-project']);
+    assert.deepEqual(
+      kept.map((slug) => snapshot(path.join(home, slug))),
+      before,
+      'the items in the store are untouched'
+    );
   });
 
   it('a second run copies nothing and reports no conflict', async () => {
@@ -198,8 +224,9 @@ describe('copying items from old roots', () => {
     const { roots } = threeOldRoots();
     const home = tempDir('store');
     await new KiService({ home }).upsertKnowledgeItem({ slug: 'alpha', summary: 'Newer alpha', artifacts: [] });
+    await new KiService({ home, now: () => new Date('2024-01-01T00:00:00.000Z') }).upsertKnowledgeItem({ slug: 'beta', summary: 'Older beta', artifacts: [] });
     const line = formatCopyReport(await copyItemsFromRoots({ roots, home }));
-    assert.equal(line, 'knowledge-items: copied 4 (3 incomplete), already in the store 0, kept both for 1 that differ (alpha), skipped 0');
+    assert.equal(line, 'knowledge-items: copied 3 (3 incomplete), already in the store 0, newer in the store 1, kept both for 1 that differ (beta), skipped 0, removed 0 temp folders');
     assert.ok(!line.includes('\n'));
   });
 

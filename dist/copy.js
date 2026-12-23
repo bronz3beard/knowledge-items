@@ -6,8 +6,10 @@ import * as path from 'node:path';
 import { escapeText, plainFsReason } from './text.js';
 import { isValidSlug, resolveKiHome } from './paths.js';
 import { makeStore, renameLostToExisting, storeCannotBeMade, storeNotAFolder } from './files.js';
+import * as read from './read.js';
+import { OWNER_FILE } from './lock.js';
 import { KiService } from './store.js';
-import { TEMP_PREFIX } from './types.js';
+import { SWEEP_PREFIX, TEMP_PREFIX } from './types.js';
 /** Relative paths under `dir`, each list sorted: regular files, links, and anything else (a FIFO, a socket, a device). */
 async function contents(dir) {
     const files = [];
@@ -41,9 +43,56 @@ async function sameFiles(source, target) {
     }
     return true;
 }
+/**
+ * The item's `updatedAt` in milliseconds; NaN when its metadata.json is missing, not a regular file, cannot be read
+ * or parsed, or holds no date. NaN is never later than anything, so an item without a date is never called newer.
+ */
+const updatedAtOf = ({ folder, slug }) => read.readMetadata(folder, slug).then((metadata) => (typeof metadata?.updatedAt === 'string' ? Date.parse(metadata.updatedAt) : NaN), () => NaN);
 const codeOf = (error) => error?.code;
 /** Why an entry was left out, in plain words. */
 const reasonOf = (error) => (codeOf(error) !== undefined ? plainFsReason(error) : error instanceof Error ? error.message : String(error));
+/** The name part after `TEMP_PREFIX` of a copy's or a create's temp folder: a `randomUUID()`, nothing else. */
+const TEMP_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+/**
+ * A temp folder not changed for this long was left by a run that stopped; a younger one may be in use right now.
+ * The same age rule as the copy this package replaces in its first user. A copy or a create makes its temp folder
+ * new, so the folder's time is when that run made it.
+ */
+const STALE_TEMP_MS = 10 * 60 * 1000;
+/**
+ * Removes the temp folders a stopped copy or create left in the store, and returns their names. Only a real folder
+ * (never a link, never a file) named `TEMP_PREFIX` + a uuid, older than `STALE_TEMP_MS` and holding no lock owner
+ * file is removed. An update's temp folder (`TEMP_PREFIX` + slug + "." + uuid) may hold the only old copies of an
+ * item, so it is never touched: validate reports it. A store that is not there or cannot be read has nothing
+ * removed: the copy reports it itself.
+ */
+async function removeStaleTemps(home) {
+    const names = await fs.readdir(home).catch(() => []);
+    const removed = [];
+    for (const name of names.sort()) {
+        if (!name.startsWith(TEMP_PREFIX) || !TEMP_ID.test(name.slice(TEMP_PREFIX.length)))
+            continue;
+        const temp = path.join(home, name);
+        const st = await fs.lstat(temp).catch(() => undefined);
+        if (st === undefined || !st.isDirectory() || Date.now() - st.mtimeMs <= STALE_TEMP_MS)
+            continue;
+        // A lock being removed is renamed to a temp name and may be renamed back. A rename keeps the folder's time, so
+        // its age says nothing about whether it is in use: a temp folder that holds a lock's owner file is left alone,
+        // and so is one where that cannot be told (only "not there" counts as no owner file).
+        const ownerFile = await fs.lstat(path.join(temp, OWNER_FILE)).then(() => 'there', (error) => (codeOf(error) === 'ENOENT' ? 'not there' : 'unknown'));
+        if (ownerFile !== 'not there')
+            continue;
+        // Claimed first by a rename to a name only this run knows: of runs at once, one wins it and reports it.
+        const claimed = path.join(home, `${SWEEP_PREFIX}${randomUUID()}`);
+        if (!(await fs.rename(temp, claimed).then(() => true, () => false)))
+            continue;
+        // fs.rm removes a link it meets inside, never what the link points to. If it fails, the claimed folder stays,
+        // safe to delete, and is not reported as removed.
+        if (await fs.rm(claimed, { recursive: true, force: true }).then(() => true, () => false))
+            removed.push(name);
+    }
+    return removed;
+}
 /**
  * The real path of `target`, also when it does not exist yet: the nearest folder above it that exists, with links
  * resolved, and the rest as it is. The store may not exist yet, and it is made only when there is an item to copy.
@@ -66,21 +115,30 @@ async function realPathToBe(target) {
  *
  * One bad entry never stops the run: a root or an item that cannot be read is added to `skipped` with the reason,
  * and the rest is still copied. A store folder that cannot be made does stop it, with a `KiError` that says why.
+ *
+ * First it removes the temp folders that a stopped run left in the store (see `removeStaleTemps`).
  */
 export async function copyItemsFromRoots(options) {
     const home = options.home ?? resolveKiHome();
     const service = new KiService({ home });
-    const report = { copied: [], incomplete: [], present: [], conflicts: [], skipped: [], missingRoots: [] };
+    const report = { copied: [], incomplete: [], present: [], storeNewer: [], conflicts: [], skipped: [], missingRoots: [], removedTemps: [] };
     const realHome = await realPathToBe(home).catch(async (error) => {
         // A file above the store is named as that, as every other call names it.
         throw (await storeNotAFolder(home)) ?? storeCannotBeMade(home, error);
     });
     const holdsStore = (realPath) => realHome === realPath || realHome.startsWith(realPath + path.sep);
+    report.removedTemps = await removeStaleTemps(home);
     // The first item to copy makes the store. A store that cannot be made stops the run: no item could be copied.
     let storeMade = false;
     let stop;
-    const alreadyThere = async ({ source, target, slug }) => {
-        ((await sameFiles(source, target)) ? report.present : report.conflicts).push(slug);
+    // A store item changed after it was copied is newer, not a conflict: else it would be named on every run.
+    const alreadyThere = async ({ root, slug }) => {
+        if (await sameFiles(path.join(root, slug), path.join(home, slug))) {
+            report.present.push(slug);
+            return;
+        }
+        const [oldAt, storeAt] = await Promise.all([updatedAtOf({ folder: root, slug }), updatedAtOf({ folder: home, slug })]);
+        (storeAt > oldAt ? report.storeNewer : report.conflicts).push(slug);
     };
     const copyOne = async (root, slug) => {
         const source = path.join(root, slug);
@@ -90,7 +148,7 @@ export async function copyItemsFromRoots(options) {
             return;
         }
         if ((await fs.lstat(target).catch(() => undefined)) !== undefined)
-            return alreadyThere({ source, target, slug });
+            return alreadyThere({ root, slug });
         // A run with nothing to copy leaves no folder behind.
         if (!storeMade) {
             await makeStore(home).catch((error) => {
@@ -128,7 +186,7 @@ export async function copyItemsFromRoots(options) {
             await fs.rm(temp, { recursive: true, force: true });
             if (!(await renameLostToExisting(error, target)))
                 throw error;
-            return alreadyThere({ source, target, slug });
+            return alreadyThere({ root, slug });
         }
         report.copied.push(slug);
         const left = await contents(source);
@@ -192,6 +250,6 @@ export async function copyItemsFromRoots(options) {
 export function formatCopyReport(report) {
     const named = report.conflicts.length > 0 ? ` (${report.conflicts.map(escapeText).join(', ')})` : '';
     return (`knowledge-items: copied ${report.copied.length} (${report.incomplete.length} incomplete), ` +
-        `already in the store ${report.present.length}, kept both for ${report.conflicts.length} that differ${named}, ` +
-        `skipped ${report.skipped.length}`);
+        `already in the store ${report.present.length}, newer in the store ${report.storeNewer.length}, kept both for ${report.conflicts.length} that differ${named}, ` +
+        `skipped ${report.skipped.length}, removed ${report.removedTemps.length} temp folders`);
 }

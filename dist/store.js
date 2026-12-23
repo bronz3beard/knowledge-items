@@ -15,14 +15,25 @@ import * as write from './write.js';
  * no disk, and no call makes the store folder except a create. A store folder that is not there reads as empty.
  */
 export class KiService {
-    /** The store folder, absolute. */
-    home;
-    ctx;
-    /** Throws a `KiError` when `options.home`, or `KI_HOME` when it is used, is not an absolute path. */
+    givenHome;
+    defaults;
+    /**
+     * Throws a `KiError` when `options.home` is given and is not an absolute path. `KI_HOME` is not read here: with
+     * no `options.home`, each call reads it, so a bad `KI_HOME` fails that call, never the making of the service.
+     */
     constructor(options = {}) {
-        this.home = options.home ?? resolveKiHome();
-        assertAbsoluteHome(this.home);
-        this.ctx = { home: this.home, now: options.now ?? (() => new Date()), nameKey: options.artifactNameKey ?? nameKey, lock: options.lock ?? {} };
+        if (options.home !== undefined)
+            assertAbsoluteHome(options.home);
+        this.givenHome = options.home;
+        this.defaults = { now: options.now ?? (() => new Date()), nameKey: options.artifactNameKey ?? nameKey, lock: options.lock ?? {} };
+    }
+    /** The store folder, absolute: `options.home`, else `resolveKiHome()` read now. Throws when `KI_HOME` is unusable. */
+    get home() {
+        return this.givenHome ?? resolveKiHome();
+    }
+    /** The options of this call, with the store folder read once for the whole call. */
+    get ctx() {
+        return { home: this.home, ...this.defaults };
     }
     /**
      * Every readable item, sorted by slug; only those of `projectName` when it is given. An item whose metadata.json

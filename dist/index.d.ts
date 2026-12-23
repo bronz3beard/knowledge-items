@@ -1,4 +1,4 @@
-export { APPROVAL_STATUSES, KiError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, REQUIRED_FIELDS, SLUG_PATTERN } from './types.js';
+export { APPROVAL_STATUSES, KiError, KiHomeError, READER_MAX_ARTIFACTS, READER_MAX_FILE_BYTES, REQUIRED_FIELDS, SLUG_PATTERN } from './types.js';
 export { assertSlug, isValidSlug, resolveKiHome } from './paths.js';
 export { validateMetadata } from './metadata.js';
 export { KiService } from './store.js';

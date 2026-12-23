@@ -74,7 +74,7 @@ describe('one escaping function for every text output', () => {
   });
 
   it('the copy report line escapes what it names', () => {
-    const line = formatCopyReport({ copied: [], incomplete: [], present: [], conflicts: [`a\nb${RLO}`], skipped: [], missingRoots: [] });
+    const line = formatCopyReport({ copied: [], incomplete: [], present: [], storeNewer: [], conflicts: [`a\nb${RLO}`], skipped: [], missingRoots: [], removedTemps: [] });
     assert.ok(!line.includes('\n') && !line.includes(RLO));
     assert.ok(line.includes('(a\\nb\\u{202e})'));
   });

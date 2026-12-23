@@ -1,5 +1,5 @@
 // The item format as code: the names and limits of format v1, the shapes of an item and of each call's input and
-// result, and the one error type whose message is shown to the caller as it is.
+// result, and the error type whose message is shown to the caller as it is (with its kind for a bad KI_HOME).
 import type { LockOptions } from './lock.js';
 
 /**
@@ -22,6 +22,8 @@ export const READER_MAX_ARTIFACTS = 50;
 export const TEMP_PREFIX = '.tmp-';
 /** Old copies that a failed update could not put back: `.kept.<slug>.<id>` in the store root. A dot is not in any slug. */
 export const KEPT_PREFIX = '.kept.';
+/** A leftover temp folder the copy has claimed for removal: `.sweep-<id>` in the store root. No other code makes one. */
+export const SWEEP_PREFIX = '.sweep-';
 
 /** One of the approval labels in `APPROVAL_STATUSES`. */
 export type ApprovalStatus = (typeof APPROVAL_STATUSES)[number];
@@ -133,7 +135,7 @@ export interface KiValidation extends MetadataCheck {
 
 /** How to make a `KiService`. Every field is optional. */
 export interface KiServiceOptions {
-  /** The store folder. Default: `resolveKiHome()`. */
+  /** The store folder. Default: `resolveKiHome()`, read by each call, not when the service is made. */
   home?: string;
   /** The clock, for tests. */
   now?: () => Date;
@@ -178,4 +180,13 @@ export class KiError extends Error {
     super(message);
     this.withoutPath = options.withoutPath;
   }
+}
+
+/**
+ * The `KI_HOME` setting itself cannot be used, for example it is not an absolute path. A caller for whom items are
+ * optional can tell it from every other refusal and go on without items. A store folder that cannot be made or read
+ * is a plain `KiError`: that happens with a folder given in code too.
+ */
+export class KiHomeError extends KiError {
+  override name = 'KiHomeError';
 }

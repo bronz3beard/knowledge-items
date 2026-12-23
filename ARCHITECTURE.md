@@ -27,9 +27,9 @@ flowchart LR
 
 | Part       | File                 | What it does                                                        |
 | ---------- | -------------------- | ------------------------------------------------------------------- |
-| Store      | `KI_HOME`            | One folder per item. Default `~/.knowledge-items`. It need not exist: with no folder, every reader sees an empty store, and the first create makes it. A file or a link to nothing at its path is reported by every call as "not a folder", and a file above it as "a part of its path is a file". |
+| Store      | `KI_HOME`            | One folder per item. Default `~/.knowledge-items`. It need not exist: with no folder, every reader sees an empty store, and the first create makes it. A file or a link to nothing at its path is reported by every call as "not a folder", and a file above it as "a part of its path is a file". `KI_HOME` is read by each call, not when a `KiService` is made: a bad value fails that call only, with a `KiHomeError` (a kind of `KiError`). |
 | Library    | `src/store.ts` and the files below it | List, read, create or update, approve, validate. Checks every slug. See "Inside the library". |
-| Copy       | `src/copy.ts`        | Copies items from folders the caller names into the store. One bad entry is reported and skipped, never fatal. Makes the store folder only when it has an item to copy; a store folder that cannot be made stops the run with an error that says why. |
+| Copy       | `src/copy.ts`        | Copies items from folders the caller names into the store. One bad entry is reported and skipped, never fatal. Makes the store folder only when it has an item to copy; a store folder that cannot be made stops the run with an error that says why. A store item with other files is `storeNewer` when its `updatedAt` is later than the old copy's (changed since the copy), else a conflict. Each run first removes the temp folders a stopped copy or create left (see "What a crash leaves"). |
 | CLI        | `src/cli.ts`         | The library's calls as commands, with `--json`.                     |
 | MCP server | `src/mcp-server.ts`  | The library's calls as four MCP tools, over stdio. Its texts never hold the store's path, which holds the user's home folder name: they say "the store folder (KI_HOME)", and name a lock folder as `".lock-<slug>" in the store folder (KI_HOME)` (`KiError.withoutPath`). The command line shows the path. |
 
@@ -74,7 +74,7 @@ out.
 
 | File           | Its one job                                                                 |
 | -------------- | --------------------------------------------------------------------------- |
-| `types.ts`     | The shared types, the limits, `KiError`, and `StoreContext`.                |
+| `types.ts`     | The shared types, the limits, `KiError`, `KiHomeError`, and `StoreContext`. |
 | `paths.ts`     | The store folder (`KI_HOME`), the slug rule and the artifact name rule.     |
 | `metadata.ts`  | Checks `metadata.json` and a caller's input. `validateMetadata` lives here. |
 | `files.ts`     | Small file calls every writer needs: place a file only if its name is free, refuse an item folder that is a link, make the store folder, say when its path holds something else. |
@@ -265,7 +265,17 @@ clearing every writer takes the lock the normal way.
   folder by name. It is safe to delete when no write is going on.
 - `.tmp-<id>`: half of a new item, one file on its way, or a lock that was
   being removed (it then holds an `owner.json`). Ignored by every reader,
-  safe to delete when no write is going on.
+  safe to delete when no write is going on. The next copy removes such a
+  folder once it is 10 minutes old (the age rule of the copy this package
+  replaces), and lists it in `removedTemps`. It leaves a file, a link (never
+  followed) and a folder that holds an `owner.json`: a lock being removed is
+  renamed to a temp name and may be renamed back, and a rename keeps the
+  folder's old time, so its age says nothing. It also leaves a folder when it
+  cannot tell whether an `owner.json` is in it. Before removing a folder, a
+  run renames it to `.sweep-<id>`: of runs at once, only the one whose rename
+  works removes and reports it.
+- `.sweep-<id>`: a leftover temp folder a copy claimed and then could not
+  delete. Safe to delete.
 - `.tmp-<slug>.<id>`: the temp folder of an update. If its `old/` folder holds
   files, the update was killed after it had replaced those artifacts, and
   these are **the only copies of their old text**. The item then has some new

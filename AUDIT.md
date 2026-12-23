@@ -47,12 +47,12 @@ ok: 38 files, identical
 
 [3/4] Run the tests
 ...
-ℹ tests 308
-ℹ pass 308
+ℹ tests 317
+ℹ pass 317
 ℹ fail 0
 
 [4/4] Scan the files for secrets, home paths and extra private words
-ok: 107 files, nothing found (0 extra private words checked)
+ok: 108 files, nothing found (0 extra private words checked)
 
 verify: all 4 checks passed
 ```
@@ -106,6 +106,7 @@ scripts/scan.mjs                step 4 of it: the publish scan; holds patterns, 
 
 test/helpers.ts                 points HOME at a temp folder for every test
 test/store.test.ts              the library
+test/ki-home.test.ts            KI_HOME read by each call, and its own error type
 test/guards.test.ts             absolute store paths, no invalid writes, invisible characters, reader limits
 test/format.test.ts             the text form of an item
 test/older-items.test.ts        items from older tools: creation date kept, refusals that say what to do
@@ -121,8 +122,8 @@ test/project.test.ts            the project name worked out from a folder: libra
 test/approval-reset.test.ts     a change to an approved item makes it a draft again
 test/writer-child.ts            the child process that lock.test.ts starts; it can slow its own lock reads and renames
 test/failed-update.test.ts      an update that fails half-way leaves the item as it was
-test/copy.test.ts               the copy from other folders
-test/copy-robust.test.ts        the copy when an entry is bad
+test/copy.test.ts               the copy from other folders; which copy is newer
+test/copy-robust.test.ts        the copy when an entry is bad; temp folders a stopped run left
 test/reader-compat.test.ts      the format against a strict outside reader
 test/no-store.test.ts           no store folder: every call works, says why, and creates nothing
 test/skipped-items.test.ts      folders that are not complete items: left out of the list, and counted
@@ -149,7 +150,8 @@ network or git.
 | Test file                | What it proves                                                                                                                                                                                                                                                                                                                                   |
 | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `store.test.ts`          | `KI_HOME` overrides the default; a relative `KI_HOME` is refused. A new item is written byte for byte like the fixture. An update keeps `decision`, unknown fields, and known fields it was not given. A list without a filter holds the items of every project and of none. `../x`, `Bad_Slug` and five more bad slugs are refused in every call and write nothing. Artifact names cannot leave the folder. Links are not followed; a link in the store is counted by the list as passed over and reported by `validate` of every item. No temp entry is left behind. Four creates of one slug at once leave one whole item. Approval and validation behave as documented. An item folder with no `metadata.json` is reported as that, not as "not found", by read and approve, and a create fills it in. |
-| `copy.test.ts`           | Items are copied from every folder given. Plain files are skipped. An incomplete item is copied byte for byte and counted. A slug already in the store is never overwritten, and is named when it differs. A second run copies nothing. Three runs at once leave one whole copy of each item, each copied by exactly one run. The sources are unchanged. Links and bad folder names are skipped and reported. A run with nothing to copy makes no store folder. |
+| `ki-home.test.ts`        | Making a `KiService` never reads `KI_HOME`: with a relative one, each call fails and the same service works once `KI_HOME` is fixed. A bad `KI_HOME` is a `KiHomeError`, also a `KiError`, from `resolveKiHome`, `home`, every method and the copy; a relative folder given in code is a plain `KiError`. An empty `KI_HOME` means the default store, as an unset one does. |
+| `copy.test.ts`           | Items are copied from every folder given. Plain files are skipped. An incomplete item is copied byte for byte and counted. A slug already in the store is never overwritten. When its files differ, a store item with the later `updatedAt` is reported as newer (`storeNewer`) on every run, never as a conflict; an old copy that is newer, as old, or has no date is a conflict. A second run copies nothing. Three runs at once leave one whole copy of each item, each copied by exactly one run. The sources are unchanged. Links and bad folder names are skipped and reported. A run with nothing to copy makes no store folder. |
 | `guards.test.ts`         | A relative store folder is refused. `--help` prints whatever `KI_HOME` holds. A write never stores metadata that `validate` rejects: wrong-typed approval fields are refused, and an update on an item with other broken fields stops and names them. Artifact names with invisible or direction-changing characters are refused. `validate` warns on more than 50 `.md` artifacts and on files over 256 KB. The schema promises no stricter date format than the code checks. |
 | `older-items.test.ts`    | A `createdAt` that is a bare date, free text or a number is kept as it is by an update and by an approval, and `validate` warns. What an update still refuses (`tags` as a string, `references` or `projectName` null, an unusable approval) is named with the way out. An approval never writes metadata that `validate` reports as an error. |
 | `artifact-names.test.ts` | `A.md` with `a.md`, and a composed name with its decomposed twin, are refused in one call. A new name that collides with a different existing file is refused and that file is kept. Names with spaces at either end, a lone surrogate, blank-looking fillers or variation selectors are refused; ordinary names in any script pass. Pairs only a full case fold joins (`ß` with `SS`, the `fi` ligature with `fi`, final sigma with sigma) are refused in one call and across two calls, and the first file keeps its text. With the name rule switched off, two names that land on one file are still refused and the item is left as it was. Characters a display leaves out by default are refused. |
@@ -164,7 +166,7 @@ network or git.
 | `approval-reset.test.ts` | An update of an approved item with the same summary and the same artifact text, also with other tags, references or project, keeps the approval. A new summary, a new text for one artifact, or one more artifact makes it a draft. An approval given with the update is stored as given. A rejected item and an item never approved keep their state. |
 | `failed-update.test.ts`  | An update of three artifacts that fails on the way leaves the item exactly as it was, file times included: when a later artifact is locked, when `metadata.json` is locked (both with `chflags uchg`, macOS only), and when the item folder is read-only while `artifacts` is writable. When the undo fails too (a file locked right after it was replaced, an `artifacts` folder that turns read-only in the middle), the error names the item and a `.kept.x.<id>` folder, the old text is in it, no lock or temp entry is left, and `validate` reports the item until the folder is deleted. A target that turns into a folder in the middle gives a plain message and the item is put back. |
 | `format.test.ts`         | In the text form, a summary, project, approver or reference with a line break stays on one line, so it cannot fake an `Approval:` line. An artifact is fenced with more backticks than it holds. Hidden characters in an artifact's text are escaped in `read` (see `text-output.test.ts`). |
-| `copy-robust.test.ts`    | A FIFO inside an item, an unreadable item, a root that is a plain file, an entry that holds the store and a root inside the store are each reported in `skipped`, and everything else is still copied. An empty item folder is copied by exactly one of three runs at once. A store folder that cannot be made (a file at its path, a file above it) stops the run with one plain `KiError`. |
+| `copy-robust.test.ts`    | A FIFO inside an item, an unreadable item, a root that is a plain file, an entry that holds the store and a root inside the store are each reported in `skipped`, and everything else is still copied. An empty item folder is copied by exactly one of three runs at once. A store folder that cannot be made (a file at its path, a file above it) stops the run with one plain `KiError`. A run removes a `.tmp-<uuid>` folder older than 10 minutes and lists it in `removedTemps`; it keeps a fresh one, a link to a folder (and what it points to), a file, a folder holding a lock's `owner.json`, an update's `.tmp-<slug>.<uuid>` and any other name. Four runs at once report one old temp folder as removed once in total. A temp folder holding a link to a folder outside is removed and the outside folder is kept. A temp folder it cannot look into (no permission) is kept. |
 | `mcp-limits.test.ts`     | A summary over 2,000 characters and an artifact over 256 KB get a plain tool error and write nothing. The tool descriptions and the README state the limits. A request line over 10 MB ends the server with one plain stderr line and a non-zero exit code; a normal end of input exits with 0. An artifact not named `.md` is stored, as the description says. |
 | `mcp-text.test.ts`       | With a project name (from a `package.json`), a stored summary, approver and reference that hold a line break, a tab, a bidi override and a zero-width space: the success lines of create and approve stay one line; `read` has one `Approval:` line; `list` is JSON with the same values and no raw format character, line separator or paragraph separator (the wider set is checked in `text-output.test.ts`); nine error paths (bad slug, bad name, big artifact, duplicate name, bad status, missing item, unknown tool) each stay one line. |
 | `mcp-no-path.test.ts`    | With no store, a file or a link to nothing at the store's path, a file above it, a store that cannot be made, a link to a folder that cannot be reached, no permission on the store or above it, and a file at the name of the lock, every text of the four tools leaves out the path and says "the store folder (KI_HOME)". A relative `KI_HOME`: every text says "KI_HOME must be an absolute path.", without the value. Removing the file at the lock's name lets the create through. |

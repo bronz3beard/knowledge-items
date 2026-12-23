@@ -4,11 +4,17 @@ import type { ApprovalStatus, KiListEntry, KiListReport, KiServiceOptions, KiVal
  * no disk, and no call makes the store folder except a create. A store folder that is not there reads as empty.
  */
 export declare class KiService {
-    /** The store folder, absolute. */
-    readonly home: string;
-    private readonly ctx;
-    /** Throws a `KiError` when `options.home`, or `KI_HOME` when it is used, is not an absolute path. */
+    private readonly givenHome;
+    private readonly defaults;
+    /**
+     * Throws a `KiError` when `options.home` is given and is not an absolute path. `KI_HOME` is not read here: with
+     * no `options.home`, each call reads it, so a bad `KI_HOME` fails that call, never the making of the service.
+     */
     constructor(options?: KiServiceOptions);
+    /** The store folder, absolute: `options.home`, else `resolveKiHome()` read now. Throws when `KI_HOME` is unusable. */
+    get home(): string;
+    /** The options of this call, with the store folder read once for the whole call. */
+    private get ctx();
     /**
      * Every readable item, sorted by slug; only those of `projectName` when it is given. An item whose metadata.json
      * cannot be read or parsed is passed over; one with no summary is listed without one.

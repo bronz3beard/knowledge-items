@@ -79,7 +79,7 @@ without a filter shows every item, with any project name or with none.
 
 One folder holds every item. It is the folder named by the `KI_HOME`
 environment variable (an absolute path), or `~/.knowledge-items` when `KI_HOME`
-is not set.
+is not set or is empty.
 
 ```text
 ~/.knowledge-items/
@@ -427,7 +427,7 @@ npm install github:zenithfoundry/knowledge-items#v1.0.0
 ```js
 import { KiService } from 'knowledge-items';
 
-const items = new KiService(); // the store in KI_HOME, or pass { home: '/abs/path' }
+const items = new KiService(); // the store in KI_HOME, read at each call, or pass { home: '/abs/path' }
 
 await items.upsertKnowledgeItem({
   slug: 'database-choice',
@@ -442,6 +442,19 @@ await items.readKnowledgeItem('database-choice');
 await items.validateKnowledgeItem('database-choice');
 ```
 
+Making a `KiService` never fails on `KI_HOME`. A call does: when `KI_HOME` is
+not an absolute path, it throws a `KiHomeError`. If your program works without
+items, catch that one and go on:
+
+```js
+import { KiHomeError } from 'knowledge-items';
+
+const found = await items.readKnowledgeItem('database-choice').catch((error) => {
+  if (error instanceof KiHomeError) return null; // KI_HOME is wrong: no items
+  throw error;
+});
+```
+
 To move items from an older folder into the store, name the folder yourself:
 
 ```js
@@ -452,7 +465,12 @@ console.error(formatCopyReport(report));
 ```
 
 It copies items the store does not have yet, never overwrites one, and leaves
-the old folder as it is.
+the old folder as it is. When both places hold an item with different files,
+the report says which is newer: `storeNewer` lists the ones you changed in the
+store after copying (nothing to do), `conflicts` the ones where the old copy is
+newer, as old, or has no date (compare them yourself). It also removes temp
+folders a stopped copy left in the store, once they are 10 minutes old, and
+lists them in `removedTemps`.
 
 ## Check it
 

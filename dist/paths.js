@@ -3,15 +3,15 @@
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { escapeText, quoted } from './text.js';
-import { KiError, SLUG_PATTERN } from './types.js';
-/** The store folder: `KI_HOME` when set, else `.knowledge-items` in the home folder. */
+import { KiError, KiHomeError, SLUG_PATTERN } from './types.js';
+/** The store folder: `KI_HOME` when set, else `.knowledge-items` in the home folder. Throws a `KiHomeError` for a bad `KI_HOME`. */
 export function resolveKiHome(env = process.env) {
     const fromEnv = env.KI_HOME;
     if (fromEnv === undefined || fromEnv === '')
         return path.join(os.homedir(), '.knowledge-items');
     // The MCP text leaves the value out: a typo in it can hold the user's home folder name.
     if (!path.isAbsolute(fromEnv)) {
-        throw new KiError(`KI_HOME must be an absolute path, but it is ${escapeText(JSON.stringify(fromEnv))}.`, { withoutPath: 'KI_HOME must be an absolute path.' });
+        throw new KiHomeError(`KI_HOME must be an absolute path, but it is ${escapeText(JSON.stringify(fromEnv))}.`, { withoutPath: 'KI_HOME must be an absolute path.' });
     }
     return path.normalize(fromEnv);
 }

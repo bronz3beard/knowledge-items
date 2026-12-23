@@ -16,7 +16,15 @@ export interface CopyReport {
     }>;
     /** Slugs already in the store with the same files: nothing to do. */
     present: string[];
-    /** Slugs already in the store with different files: both are kept, the store's copy is not touched. */
+    /**
+     * Slugs already in the store with different files, where the store's item has the later `updatedAt`: it was
+     * changed after it was copied. Not a problem; the store's copy is not touched.
+     */
+    storeNewer: string[];
+    /**
+     * Slugs already in the store with different files, where the old copy is newer, as old, or either `updatedAt`
+     * cannot be read: both are kept, the store's copy is not touched. A person should compare them.
+     */
     conflicts: string[];
     /**
      * What was not copied, and why: a link, a special file, a folder whose name is not a slug, an item or a root that
@@ -29,6 +37,8 @@ export interface CopyReport {
     }>;
     /** Roots that do not exist. That is the usual case for an old location, so it is not counted as skipped. */
     missingRoots: string[];
+    /** Names of the temp folders in the store that a stopped copy or create left, and that this run removed. */
+    removedTemps: string[];
 }
 /**
  * Copies every item folder under `roots` that the store does not have yet. Each item is copied into a temp folder
@@ -37,6 +47,8 @@ export interface CopyReport {
  *
  * One bad entry never stops the run: a root or an item that cannot be read is added to `skipped` with the reason,
  * and the rest is still copied. A store folder that cannot be made does stop it, with a `KiError` that says why.
+ *
+ * First it removes the temp folders that a stopped run left in the store (see `removeStaleTemps`).
  */
 export declare function copyItemsFromRoots(options: CopyOptions): Promise<CopyReport>;
 /** The counts as one line, for a log. */
