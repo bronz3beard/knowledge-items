@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.0](https://github.com/bronz3beard/knowledge-items/compare/v1.2.1...v1.3.0) (2026-12-24)
+
+
+### Features
+
+* add guided setup with AI assistant and update documentation ([#6](https://github.com/bronz3beard/knowledge-items/issues/6)) ([3d45755](https://github.com/bronz3beard/knowledge-items/commit/3d45755a744be4ac097075399c187eae42b24c47))
+
 ## [1.2.1](https://github.com/bronz3beard/knowledge-items/compare/v1.2.0...v1.2.1) (2026-12-23)
 
 
