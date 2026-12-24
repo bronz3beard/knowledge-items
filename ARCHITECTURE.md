@@ -116,6 +116,10 @@ the public surface; the files above are internal and may move.
   read the store's plain files itself. The format keeps what a strict reader
   needs; a test holds it to that.
 
+An assistant that sets the package up follows the prompt in
+[`docs/ai-setup.md`](./docs/ai-setup.md), which `AGENTS.md`, the command's
+`--help` and the server's `instructions` point to.
+
 ## The item format
 
 ```text

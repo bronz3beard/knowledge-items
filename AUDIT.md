@@ -93,6 +93,9 @@ exits with 1.
 ```text
 .gitignore                      node_modules and build scratch; dist/ is NOT ignored
 .nvmrc                          the Node version for nvm and CI: 26
+AGENTS.md                       for coding agents: offer the guided setup, never approve, what to run after a code change
+CLAUDE.md, GEMINI.md            one line each, so that Claude Code and Gemini CLI load AGENTS.md
+docs/ai-setup.md                the guided setup: the line to paste, the prompt an assistant follows, what has been tried
 ARCHITECTURE.md                 the diagrams, the library's files, the four rules, the lock, the limits, what it does not do
 AUDIT.md                        this file
 CHANGELOG.md                    the 1.0.0 entry; release-please adds the next ones
@@ -140,7 +143,7 @@ src/lock.ts                     the per-item lock for writers
 src/text.ts                     the one escaping function for text output, safe JSON, and plain words for file errors
 src/version.ts                  the version, read from package.json at run time, for --version and the MCP handshake
 
-dist/*.js, dist/*.d.ts          src/ compiled by tsc: 24 .js and 24 .d.ts files, nothing else
+dist/*.js, dist/*.d.ts          src/ compiled by tsc: 24 .js and 24 .d.ts files, nothing else; cli.js and mcp-server.js are executable
 
 scripts/clean.mjs               removes a build folder before a build
 scripts/verify.mjs              the one command above
@@ -189,6 +192,7 @@ test/mcp-no-path.test.ts        no text the server returns holds the store's pat
 test/scan.test.ts               the publish scan, run on temp folders with invented words
 test/spec.test.ts               spec, schema, code and version say the same thing
 test/version.test.ts            the version read from package.json at run time, from dist/ and from an installed copy
+test/ai-setup.test.ts           the guided setup, and what points to it, in step with the command, the server and the README
 test/fixtures/store/            two example items, invented for the tests (release-checklist with a contentHash, database-choice without, approved, with an approval.note)
   release-checklist/metadata.json, artifacts/checklist.md
   database-choice/metadata.json, artifacts/decision.md
@@ -242,6 +246,7 @@ network or git.
 | `mcp-server.test.ts`     | Started with `--allow-approve`, the server offers exactly the four tools; the list tool's options are named. The tool text says that items are shared across all projects and that the project is an optional tag. A real client creates, lists, approves and reads an item. Bad slugs, a missing item, bad input and an unknown tool each give a plain error, and the server keeps running.                                                                                                                                 |
 | `version.test.ts`        | `dist/cli.js --version` prints the version in `package.json`. A copy of `dist/` installed under `node_modules/knowledge-items` with a `package.json` that says 9.8.7 reports 9.8.7 from the library and the command, with no rebuild. |
 | `spec.test.ts`           | The JSON Schema, the written spec, the README and the code agree on the required fields, the approval states and the slug rule, and on the hash form of `contentHash` and `approvedHash` and the slug form of `supersedes`; the spec writes down the hash's byte format and `.history/`. The version is the same in `package.json`, `package-lock.json`, the code and the changelog, whose heading may be `## 1.0.0` or release-please's `## [x.y.z](link)`. |
+| `ai-setup.test.ts`       | The guide's "CLI commands" line holds the commands `--help` lists, and its "MCP tools" line the tools the server offers without `--allow-approve`. Each app's add command in the prompt is the README's, with `SERVER` for the path. The README links to the guide and holds both lines to paste, word for word. The prompt still forbids approving and writing the store by hand, `AGENTS.md` still says to offer first and never approve, and `CLAUDE.md` and `GEMINI.md` still import it. `package.json` publishes `AGENTS.md` and the guide. `--help` ends with the guide's path and web address, in the clone and in an installed copy. The server sends its instructions, and they hold no file path. `dist/cli.js` and `dist/mcp-server.js` are executable (not checked on Windows). It does not show that an assistant follows the prompt: the guide records what has been tried. |
 
 ## What the scan does not catch
 
@@ -268,8 +273,8 @@ Read the diff yourself before the first push.
      `.github/workflows/release-please.yml` only, through trusted publishing.
      It has no `"private": true`. Before the first publish by hand, check
      `npm pack --dry-run`: it lists `dist/`, `spec/`, `README.md`,
-     `ARCHITECTURE.md`, `CHANGELOG.md`, `LICENSE` and `package.json`, and no
-     tests. After it, set up trusted publishing on npmjs.com (README,
+     `ARCHITECTURE.md`, `CHANGELOG.md`, `LICENSE`, `package.json`,
+     `AGENTS.md` and `docs/ai-setup.md`, and no tests. After it, set up trusted publishing on npmjs.com (README,
      "Releases") and, in the package's Settings, Publishing access, choose
      "Require two-factor authentication and disallow tokens".
    - There is no script named `build`, `prepare`, `prepack`, `install`,
@@ -306,10 +311,11 @@ Read the diff yourself before the first push.
    again with this package (`create` with the same slug) hashes the content
    as it is. The spec's rules for writers say to keep the hash true or drop
    it. Check every program that writes your store.
-8. **`README.md`, the connect commands**: the Codex command was checked
-   against that tool's own `--help`. The Claude Code and Gemini CLI commands
-   were checked against each tool's official documentation, not run. The
-   Cursor entry follows its documentation. Try each one once.
+8. **`README.md`, the connect commands**: the Claude Code, Codex and Gemini CLI
+   add commands, with and without `KI_HOME`, and the list and remove commands in
+   `docs/ai-setup.md`, were run on 2026-12-23 in throwaway config folders
+   (Gemini CLI at the old version 0.25.2). The Cursor entry follows its
+   documentation and was not tried.
 9. **`README.md`, the clone and install addresses**: they work only once the
    repository is public and tagged `v1.0.0`.
 9. **`test/fixtures/`**: the two items are invented. Check that nothing in them
@@ -318,4 +324,6 @@ Read the diff yourself before the first push.
     search `src/` for `http`, `fetch` and `process.env`. The only hits are
     `process.env` in `resolveKiHome` (`src/paths.ts`), which reads `KI_HOME`,
     and in `src/cli.ts`, which hands it to `review` to find `VISUAL` or
-    `EDITOR` and to start the editor with.
+    `EDITOR` and to start the editor with, and `https` in the server's
+    instructions text (`src/mcp-server.ts`) and at the end of `--help`
+    (`src/cli.ts`): the repository's public address, which nothing opens.
