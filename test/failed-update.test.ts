@@ -1,6 +1,5 @@
 // An update that fails half-way leaves the item as it was: no new artifact text beside the old metadata.
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
 import fs, { chmodSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import path from 'node:path';
@@ -9,7 +8,31 @@ import { leftovers, metadataOf, snapshot, tempDir } from './helpers.js';
 import { KiService } from '../src/index.js';
 
 const canTest = process.platform !== 'win32' && process.getuid?.() !== 0;
-const hasFlags = process.platform === 'darwin';
+
+// Files that cannot be linked or replaced, as one held or made immutable by the system. Simulated, so that these
+// tests run the same on every system.
+const lockedFiles = new Set<string>();
+const refuseLocked = (file: unknown, syscall: string): void => {
+  if (lockedFiles.has(String(file))) throw Object.assign(new Error(`EPERM: operation not permitted, ${syscall}`), { code: 'EPERM', syscall });
+};
+// Review round 5: something goes wrong in the middle of an update, after the first file is in place. The hook runs
+// once, right after the rename that lands on the named artifact.
+let afterRename: { name: string; run: () => void } | undefined;
+const { link: realLink, rename: realRename } = fs.promises;
+fs.promises.link = async (from, to) => {
+  refuseLocked(from, 'link');
+  await realLink(from, to);
+};
+fs.promises.rename = async (from, to) => {
+  refuseLocked(to, 'rename');
+  await realRename(from, to);
+  if (afterRename !== undefined && String(to).endsWith(path.join('artifacts', afterRename.name))) {
+    const { run } = afterRename;
+    afterRename = undefined;
+    run();
+  }
+};
+syncBuiltinESMExports();
 
 /** The store without the item's .history: an update saves the old version there before it starts, failed or not. */
 const itemFiles = (home: string): Record<string, string> => Object.fromEntries(Object.entries(snapshot(home)).filter(([name]) => !name.split(path.sep).includes('.history')));
@@ -26,29 +49,29 @@ const update = (home: string): Promise<unknown> =>
   });
 
 describe('an update that fails half-way', () => {
-  it('a later artifact that cannot be replaced: the earlier ones are put back', { skip: !hasFlags }, async () => {
+  it('a later artifact that cannot be replaced: the earlier ones are put back', async () => {
     const home = tempDir('store');
     const before = await item(home);
     const locked = path.join(home, 'x', 'artifacts', 'b.md');
-    execFileSync('chflags', ['uchg', locked]);
+    lockedFiles.add(locked);
     try {
       await assert.rejects(update(home));
     } finally {
-      execFileSync('chflags', ['nouchg', locked]);
+      lockedFiles.clear();
     }
     assert.deepEqual(itemFiles(home), before);
     assert.deepEqual(leftovers(home), []);
   });
 
-  it('a metadata.json that cannot be replaced: the artifacts are put back', { skip: !hasFlags }, async () => {
+  it('a metadata.json that cannot be replaced: the artifacts are put back', async () => {
     const home = tempDir('store');
     const before = await item(home);
     const locked = path.join(home, 'x', 'metadata.json');
-    execFileSync('chflags', ['uchg', locked]);
+    lockedFiles.add(locked);
     try {
       await assert.rejects(update(home));
     } finally {
-      execFileSync('chflags', ['nouchg', locked]);
+      lockedFiles.clear();
     }
     assert.deepEqual(itemFiles(home), before);
     assert.deepEqual(leftovers(home), []);
@@ -67,20 +90,6 @@ describe('an update that fails half-way', () => {
     assert.deepEqual(leftovers(home), []);
   });
 });
-
-// Review round 5: something goes wrong in the middle of an update, after the first file is in place. The hook runs
-// once, right after the rename that lands on the named artifact.
-let afterRename: { name: string; run: () => void } | undefined;
-const realRename = fs.promises.rename;
-fs.promises.rename = async (from, to) => {
-  await realRename(from, to);
-  if (afterRename !== undefined && String(to).endsWith(path.join('artifacts', afterRename.name))) {
-    const { run } = afterRename;
-    afterRename = undefined;
-    run();
-  }
-};
-syncBuiltinESMExports();
 
 async function three(home: string): Promise<void> {
   await new KiService({ home }).upsertKnowledgeItem({ slug: 'x', summary: 'old', projectName: 'p', artifacts: ['a', 'b', 'c'].map((n) => ({ name: `${n}.md`, content: n.toUpperCase() })) });
@@ -104,13 +113,13 @@ async function keptAfter(home: string, call: Promise<unknown>): Promise<string> 
 }
 
 describe('an update whose undo fails too', () => {
-  it('a file that cannot be put back: its old text is kept, and the error says where', { skip: !hasFlags }, async () => {
+  it('a file that cannot be put back: its old text is kept, and the error says where', async () => {
     const home = tempDir('store');
     await three(home);
     const a = path.join(home, 'x', 'artifacts', 'a.md');
     const b = path.join(home, 'x', 'artifacts', 'b.md');
-    execFileSync('chflags', ['uchg', b]);
-    afterRename = { name: 'a.md', run: () => execFileSync('chflags', ['uchg', a]) };
+    lockedFiles.add(b);
+    afterRename = { name: 'a.md', run: () => lockedFiles.add(a) };
     try {
       const kept = await keptAfter(home, updateThree(home));
       assert.deepEqual(readdirSync(kept), ['a.md']);
@@ -126,7 +135,7 @@ describe('an update whose undo fails too', () => {
         `the summary or artifacts do not match contentHash: an update was stopped half-way, or a file was changed by hand. If no update is going on, restore the newest saved version with "knowledge-items restore x ${version?.version}", or, if the files were changed on purpose, save the item again to record them`,
       ]);
     } finally {
-      execFileSync('chflags', ['nouchg', a, b]);
+      lockedFiles.clear();
     }
   });
 
