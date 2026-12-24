@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.1](https://github.com/bronz3beard/knowledge-items/compare/v1.3.0...v1.3.1) (2026-12-24)
+
+
+### Bug Fixes
+
+* run the failed-update tests on every system and CI on Ubuntu only ([#8](https://github.com/bronz3beard/knowledge-items/issues/8)) ([46a8f26](https://github.com/bronz3beard/knowledge-items/commit/46a8f26dcaf65dfc72d8fd7eaaf7648f2dc6bdd3))
+
 ## [1.3.0](https://github.com/bronz3beard/knowledge-items/compare/v1.2.1...v1.3.0) (2026-12-24)
 
 
