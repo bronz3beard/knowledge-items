@@ -44,6 +44,9 @@ Options:
   --help       Show this text
   --version    Show the version
 `;
+/** The setup guide an assistant follows. Found from this file's folder, dist/, in a clone and in an npm install alike. */
+const SETUP_GUIDE = path.join(import.meta.dirname, '..', 'docs', 'ai-setup.md');
+const SETUP_PAGE = 'https://github.com/bronz3beard/knowledge-items/blob/main/docs/ai-setup.md';
 class UsageError extends Error {
 }
 const print = (value) => void process.stdout.write(value.endsWith('\n') ? value : `${value}\n`);
@@ -119,7 +122,8 @@ async function main(argv) {
         return 0;
     }
     if (values.help || positionals.length === 0) {
-        print(`${USAGE}\nStore folder: ${storeFolderForHelp()}`);
+        const setup = `To set up with an AI assistant, ask your agent to follow:\n${escapeText(SETUP_GUIDE)}\nOr read it online: ${SETUP_PAGE}`;
+        print(`${USAGE}\nStore folder: ${storeFolderForHelp()}\n${setup}`);
         return values.help ? 0 : 2;
     }
     const service = new KiService();

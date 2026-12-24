@@ -180,7 +180,12 @@ async function callTool(service: KiService, { name, args }: { name: string; args
   }
 }
 
-const server = new Server({ name: 'knowledge-items', version: VERSION }, { capabilities: { tools: {} } });
+/** What a client may show its model on connecting. It names the public address, never a path on this machine. */
+const INSTRUCTIONS =
+  'Knowledge items keep decisions, findings and hand-off notes, so that a later session, in any editor and with any model, can read them. ' +
+  'For setup or configuration help, the user can follow docs/ai-setup.md at https://github.com/bronz3beard/knowledge-items';
+
+const server = new Server({ name: 'knowledge-items', version: VERSION }, { capabilities: { tools: {} }, instructions: INSTRUCTIONS });
 
 /** The folder the work is done in: the first folder the client names (MCP roots), else the one this server runs in. */
 async function projectFolder(): Promise<string> {

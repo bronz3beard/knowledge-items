@@ -13,6 +13,9 @@ editor and every model.
 - How it is built: [`ARCHITECTURE.md`](./ARCHITECTURE.md). How to check it:
   [`AUDIT.md`](./AUDIT.md).
 
+**Want help setting this up?** Your AI assistant can do it with you: see
+["Set it up with an AI assistant"](#set-it-up-with-an-ai-assistant).
+
 ## What a knowledge item is
 
 A knowledge item is one short note on one topic, saved so that a later
@@ -150,7 +153,32 @@ Sources:
 - Third party, community notes:
   https://github.com/damadorPL/agent-memories/blob/main/google/antigravity.md
 
+## Set it up with an AI assistant
+
+Your assistant checks your computer, installs the `knowledge-items` command,
+connects your apps, and explains knowledge items and the commands. It asks
+before every change, and it never approves items.
+
+Paste one of these lines into Claude Code, Gemini CLI, Codex, Cursor or
+another assistant. If you cloned the repository, start the assistant in that
+folder:
+
+```
+Follow the prompt in docs/ai-setup.md.
+```
+
+If you use npm, in any folder:
+
+```
+Run npm install -g knowledge-items, then follow the prompt in docs/ai-setup.md inside the folder that npm root -g prints, under knowledge-items.
+```
+
+What the assistant follows is in [`docs/ai-setup.md`](./docs/ai-setup.md).
+
 ## Set it up
+
+This is the manual route. For the guided one, see
+["Set it up with an AI assistant"](#set-it-up-with-an-ai-assistant).
 
 ```bash
 git clone https://github.com/bronz3beard/knowledge-items.git
@@ -333,6 +361,8 @@ rm -r "$KI_HOME"
 
 ## Connect it as an MCP server
 
+The [guided setup](#set-it-up-with-an-ai-assistant) can do this step for you.
+
 The server speaks MCP over stdio. It offers three tools: `list_knowledge_items`,
 `read_knowledge_item` and `create_knowledge_item`. A fourth,
 `approve_knowledge_item`, is offered only when the server is started with
@@ -466,6 +496,9 @@ Two doors to `human-approved` are narrowed by default:
   program a terminal, the agent can type the slug, and it can set `EDITOR`
   to a program that writes the decision.
 
+The setup guide and `AGENTS.md` tell assistants not to approve items; that is
+an instruction, not a safeguard.
+
 The limit that remains: anything that can write the store folder can edit
 its files, `metadata.json` included, and so can write `human-approved` by
 hand. No local tool can prevent that, and neither does this one; the
@@ -495,6 +528,12 @@ gone is removed by the next write. Any other lock that is still there after
 delete that folder only if no other program is writing the item.
 
 ## The command line
+
+`npm install -g knowledge-items` (or `npm install -g .` in a clone) makes
+`knowledge-items` a command in any folder: write it where the lines below say
+`node dist/cli.js`. In a project that depends on the package, run it with
+`npx knowledge-items`. `--help` ends with the setup guide for an AI assistant:
+its path on your computer and its web address.
 
 ```bash
 cd /path/to/knowledge-items
