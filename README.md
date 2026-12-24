@@ -690,7 +690,7 @@ npm run verify
 ```
 
 CI (`.github/workflows/ci.yml`) runs `npm ci` and then `npm run verify` on
-every push and pull request, on ubuntu-latest and macos-latest, with the Node
+every push and pull request, on ubuntu-latest, with the Node
 version in `.nvmrc` (26). See [`AUDIT.md`](./AUDIT.md) for what each step
 checks and what its output looks like.
 

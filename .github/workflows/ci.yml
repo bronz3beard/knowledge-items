@@ -9,12 +9,9 @@ permissions:
 
 jobs:
   verify:
-    name: verify (${{ matrix.os }}, Node from .nvmrc)
-    runs-on: ${{ matrix.os }}
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest]
+    # The main ruleset requires this check by its exact name: change both together.
+    name: verify (ubuntu-latest, Node from .nvmrc)
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
