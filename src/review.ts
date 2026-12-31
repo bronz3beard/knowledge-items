@@ -5,7 +5,6 @@
 // and are refused when the item changed after the file was written. The same trust rule as approve: a terminal on
 // stdin and stdout, and no option to turn it off. It stops accidents and runs nobody watches, not an agent with a
 // shell: see "Approval is a label, not a lock" in README.md.
-import { spawn } from 'node:child_process';
 import { rmSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
 import os from 'node:os';
@@ -13,10 +12,11 @@ import * as path from 'node:path';
 import { createInterface } from 'node:readline/promises';
 import { assertTerminal } from './confirm.js';
 import { contentHash } from './content.js';
+import { openInEditor } from './editor.js';
 import { shown } from './format.js';
 import { notFoundMessage } from './read.js';
 import type { KiService } from './store.js';
-import { escapeBlock, plainFsReason, quoted } from './text.js';
+import { escapeBlock, quoted } from './text.js';
 import { KiError, type ApprovalStatus, type KnowledgeItem } from './types.js';
 
 /** The values the decision line takes. An empty decision is `pending`. */
@@ -73,7 +73,7 @@ export async function reviewItem(o: ReviewOptions): Promise<ReviewOutcome> {
     const file = path.join(dir, `${o.slug}.review.txt`);
     const written = reviewText(item);
     await fs.writeFile(file, written, { mode: 0o600, flag: 'wx' });
-    await openInEditor({ file, env: o.env, stdin: o.terminal.stdin, messages: o.messages });
+    await editReviewFile({ file, env: o.env, stdin: o.terminal.stdin, messages: o.messages });
     const text = await fs.readFile(file, 'utf8');
     if (text === written) return { decision: 'pending', fileChanged: false };
     const { decision, note } = readDecision(text);
@@ -198,40 +198,12 @@ export function readDecision(text: string): { decision: ReviewDecision; note?: s
   return note === undefined || note === '' ? { decision } : { decision, note };
 }
 
-/**
- * Opens the file in VISUAL, else EDITOR, and waits until it closes. The value is a command line, as for git: it may
- * carry options, such as "code --wait". With neither set, the system's default app opens the file; that cannot be
- * waited for, so the person presses Enter when the file is saved.
- */
-async function openInEditor(o: { file: string; env: NodeJS.ProcessEnv; stdin: NodeJS.ReadableStream; messages: NodeJS.WritableStream }): Promise<void> {
-  const editor = [o.env.VISUAL, o.env.EDITOR].find((value) => value !== undefined && value.trim() !== '');
-  if (editor !== undefined) {
-    // The path is passed as an argument, never pasted into the command line, except on Windows, where it is quoted.
-    const child =
-      process.platform === 'win32'
-        ? spawn(`${editor} "${o.file}"`, { shell: true, stdio: 'inherit', env: o.env })
-        : spawn('/bin/sh', ['-c', `${editor} "$@"`, 'editor', o.file], { stdio: 'inherit', env: o.env });
-    await finished(child);
-    return;
-  }
-  const child =
-    process.platform === 'win32'
-      ? spawn('cmd', ['/c', 'start', '""', `"${o.file}"`], { stdio: 'ignore', env: o.env, windowsVerbatimArguments: true })
-      : spawn(process.platform === 'darwin' ? 'open' : 'xdg-open', [o.file], { stdio: 'ignore', env: o.env });
-  await finished(child);
+/** Opens the review file and waits until the person is done: the editor closes, or, for the default app, they press Enter. */
+async function editReviewFile(o: { file: string; env: NodeJS.ProcessEnv; stdin: NodeJS.ReadableStream; messages: NodeJS.WritableStream }): Promise<void> {
+  const { waited } = await openInEditor({ target: o.file, env: o.env, consequence: 'so nothing was changed' });
+  if (waited) return;
   o.messages.write('The review file is open in your default app, which this command cannot wait for. Save the file, then press Enter here. ');
   if (!(await enterPressed(o.stdin))) throw new KiError('No Enter was read, so nothing was changed.');
-}
-
-/** Resolves when the editor exits with code 0; refuses otherwise. */
-function finished(child: ReturnType<typeof spawn>): Promise<void> {
-  return new Promise((resolve, reject) => {
-    child.once('error', (error) => reject(new KiError(`The editor could not be started (${plainFsReason(error)}), so nothing was changed. Set VISUAL or EDITOR.`)));
-    child.once('exit', (code, signal) => {
-      if (code === 0) resolve();
-      else reject(new KiError(`The editor ${signal === null ? `exited with code ${code}` : `was stopped by ${signal}`}, so nothing was changed.`));
-    });
-  });
 }
 
 /** True once a line is read; false when the input ends first. */
