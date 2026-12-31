@@ -157,12 +157,13 @@ Show these commands, one example each:
   knowledge-items create database-choice --summary "Which database we use, and why" --artifact decision.md
       (decision.md is a text file you wrote, in the folder you run this in)
   knowledge-items review database-choice
+  knowledge-items open database-choice                  (its folder, in your editor)
   knowledge-items history database-choice
   knowledge-items restore database-choice <version>     (a version that history lists)
   knowledge-items validate
 Then answer the user's questions from FOLDER/README.md. If the answer is not there, say "I don't know".
 
-CLI commands: `list`, `read`, `create`, `approve`, `review`, `history`, `restore`, `validate`
+CLI commands: `list`, `read`, `open`, `create`, `approve`, `review`, `history`, `restore`, `validate`
 MCP tools: `list_knowledge_items`, `read_knowledge_item`, `create_knowledge_item`
 ```
 

@@ -133,6 +133,8 @@ src/restore.ts                  puts a saved version back, as a draft, under the
 src/approve.ts                  set the approval of one item; a human-approved record holds approvedHash
 src/confirm.ts                  the command line's approve: a terminal on both ends, and the slug typed
 src/review.ts                   the command line's review: a private temp file outside the store, the editor, one decision line read back
+src/editor.ts                   opens a file or folder in VISUAL, EDITOR or the system's default app, for open and review
+src/pretty-list.ts              the command line's list at a terminal: layout, colors, and the pager
 src/item-lock.ts                a write under the item's lock, and the lock's refusal messages
 src/validate.ts                 checks items and reports what a crash left
 src/copy.ts                     copies items from folders the caller names into the store
@@ -143,7 +145,7 @@ src/lock.ts                     the per-item lock for writers
 src/text.ts                     the one escaping function for text output, safe JSON, and plain words for file errors
 src/version.ts                  the version, read from package.json at run time, for --version and the MCP handshake
 
-dist/*.js, dist/*.d.ts          src/ compiled by tsc: 24 .js and 24 .d.ts files, nothing else; cli.js and mcp-server.js are executable
+dist/*.js, dist/*.d.ts          src/ compiled by tsc: 26 .js and 26 .d.ts files, nothing else; cli.js and mcp-server.js are executable
 
 scripts/clean.mjs               removes a build folder before a build
 scripts/verify.mjs              the one command above
@@ -167,6 +169,8 @@ test/project.test.ts            the project name worked out from a folder: libra
 test/approval-reset.test.ts     a change to an approved item makes it a draft again
 test/approve-gate.test.ts       approval is for a person: no MCP approve tool without --allow-approve, the command needs a terminal and the slug
 test/review.test.ts             approval in the person's editor: the review file, each decision, the refusals, the clean-up
+test/open.test.ts               the store folder or an item's folder in the person's editor, and what is refused
+test/pretty-list.test.ts        the list at a terminal: layout, width, colors, escaping, the pager
 test/content-hash.test.ts       contentHash at every write, approvedHash, a stale approval, older items without a hash
 test/history.test.ts            the last five versions of an item, history and restore
 test/torn-read.test.ts          a read that lands in an update, on what a killed one left, or on another writer's edit
@@ -222,6 +226,8 @@ network or git.
 | `project.test.ts`        | The project name of a folder is the `name` in the nearest `package.json` that has one, going up (one without a name, or not JSON, is passed over), else the folder's own name; none for the root of the disk or the home folder, whose `package.json` is not looked at, while a folder directly in the home folder keeps its name. The command line and the MCP server started in the home folder write no project. The command line uses the folder it runs in, and a typed `--project` wins. The MCP tool has no project field in its input; the server uses the first folder the client names, else the folder it runs in, and does not use a name the caller sends. An update from another project's folder, over MCP and on the command line, keeps the item's project and its place in the filtered list; an item without a project gets one; a typed `--project` replaces it. |
 | `approve-gate.test.ts`   | Without `--allow-approve`, the MCP server lists three tools and refuses a call to `approve_knowledge_item` with a plain error, and nothing is written; with it, the tool is listed and works. The `approve` command, run with stdin and stdout that are not a terminal, is refused with exit code 1 (a made-up `--yes` or `--force` is a usage error), and nothing is written. The slug prompt goes on only when the slug is typed (spaces around it allowed), not for another word or an empty line. |
 | `review.test.ts`         | With a fake editor started through `EDITOR` (or `VISUAL`, which wins): the review file is mode 0600, outside the store, starts with the decision block, shows slug, status, project, tags, `updatedAt`, integrity, summary and the artifact list, names an artifact past the 64 KB cap as left out, and is removed with its folder after every run, failed ones included. `approve` sets `human-approved` with `approvedHash`, `--by` and the note; `reject` sets `rejected`. `pending`, an empty decision and an unchanged file change nothing. `  Decision :  APPROVE` approves (keys and value in any case, spaces allowed), and a `decision:` line inside an artifact is never read. An unknown value and two decision lines are refused. An item changed while the file was open, and one whose files do not match `contentHash`, are refused. A failing editor changes nothing. With no `VISUAL` or `EDITOR`, the system opener (a stand-in on `PATH`) is used and the command waits for Enter (not on Windows). A temp folder inside the store is refused. A review stopped by `SIGTERM` or `SIGINT` (a child process, `test/review-child.ts`) exits 143 or 130, with the temp folder removed and nothing changed. The command run without a terminal is refused with exit code 1, opens no editor and writes nothing (`--yes` and `--force` are usage errors). |
+| `open.test.ts`          | With a fake editor: `open` gives it the store folder, and `open <slug>` the item's folder, also for an item with no `metadata.json`, and changes nothing. `VISUAL` wins over `EDITOR`; with neither, the system's opener is started. `--json` prints the path. A missing store or item, a store path that is a file, a bad slug and a second slug are refused, and no editor is started. An editor that fails gives exit code 1 and says so. |
+| `pretty-list.test.ts`   | At a terminal, each item is its slug and project, then its summary, then an empty line; bold and dim only where the stream takes colors. A summary is cut to the width without halving an emoji. Hidden characters are escaped. The pager is `PAGER`, with the options for `less` before the person's own; with no pager, an empty `PAGER` or one that is not there, the list is left to be printed. |
 | `content-hash.test.ts`   | Two known SHA-256 values pin the byte format of the spec. Every write stores `contentHash` over the summary and every artifact the item has after the write, also those the update did not name. An approval stores `approvedHash`; when the content is then changed by hand (with a matching `contentHash`), `read` and `list` report `approvalStale`, the text form says the approval is stale, `validate` advises approving again, and nothing rewrites the file. Content that does not match `contentHash` is a `validate` error with advice. An item written before hashes reads, lists and updates, and `validate` advises saving it again. A `human-approved` item with no `contentHash` or no `approvedHash` gets a `validate` warning to approve it again. |
 | `history.test.ts`        | Eight updates keep the last five earlier versions, newest first, each a whole copy; `read`, `list` and `validate` ignore `.history`, and no temp entry is left. A restore puts back the summary and exactly the version's artifacts, makes the approval `draft`, saves the replaced version first, and leaves a valid item. A version that is not there (`../y`) is refused; a restore waits for the item's lock and fails like any write when it is held. The command lists versions (text and JSON) and restores one; `history` of a missing item exits 1. A saved `metadata.json` that is a link is refused, and the item is left as it was. |
 | `torn-read.test.ts`      | A read that sees an artifact not matching `contentHash` looks again and returns the item once the writer is done. When the mismatch stays, after a bounded wait (at least 0.3 s, under 3 s) it returns the item as it is on disk, marked `integrity: "mismatch"` and not approved, and writes nothing; its text has one warning line naming `validate` and `restore`. A list looks again too, so an update that ends within the wait is not marked. `list` marks the item; the command line and the MCP server each warn in one line. `approve` refuses the item, `validate` reports it as an error, and saving it again records the new hash. |
@@ -323,7 +329,8 @@ Read the diff yourself before the first push.
 10. **What it never does**: no network, no telemetry, no keys. To confirm,
     search `src/` for `http`, `fetch` and `process.env`. The only hits are
     `process.env` in `resolveKiHome` (`src/paths.ts`), which reads `KI_HOME`,
-    and in `src/cli.ts`, which hands it to `review` to find `VISUAL` or
-    `EDITOR` and to start the editor with, and `https` in the server's
+    and in `src/cli.ts`, which hands it to `open` and `review` to find `VISUAL`
+    or `EDITOR` and to start the editor with, and to `list` to find `PAGER`
+    and to start the pager with, and `https` in the server's
     instructions text (`src/mcp-server.ts`) and at the end of `--help`
     (`src/cli.ts`): the repository's public address, which nothing opens.

@@ -5,11 +5,13 @@ import * as fs from 'node:fs/promises';
 import * as path from 'node:path';
 import { parseArgs } from 'node:util';
 import { assertTerminal, confirmBySlug } from './confirm.js';
-import { storeIsMissing } from './files.js';
+import { openInEditor } from './editor.js';
+import { storeIsMissing, storeNotAFolder } from './files.js';
 import { formatKnowledgeItem, mismatchNote, noStoreNote, similarNote, skippedNote, supersededNote } from './format.js';
 import { deriveProjectName } from './project.js';
 import { assertSlug, resolveKiHome } from './paths.js';
-import { notFoundMessage } from './read.js';
+import { prettyList, showInPager } from './pretty-list.js';
+import { hasFolder, notFoundMessage } from './read.js';
 import { reviewItem } from './review.js';
 import { KiService } from './store.js';
 import { KiError, type ApprovalStatus, type KiValidation } from './types.js';
@@ -26,6 +28,8 @@ Commands:
        [--limit <n>] [--offset <n>]         page size (1 to 200, default 50) and items to pass over
        [--include-superseded]               also items that another item supersedes
   read <slug>                             Print one item and its artifacts
+  open [<slug>]                           Open the store folder, or one item's folder, in your editor
+                                          (VISUAL, else EDITOR, else the system default)
   create <slug> --summary <text>          Create an item, or update the one with that slug
          [--artifact <file>]...             a file to store as an artifact, under its own name (repeatable)
          [--project <name>]                 the project; default: worked out from this folder
@@ -80,6 +84,19 @@ function validationLines(results: KiValidation[]): string {
     ])
     .filter((line) => line !== undefined)
     .join('\n');
+}
+
+/** The folder `open` opens: the item's, also when the item is not complete, or the whole store. Refuses one that is not there. */
+async function folderToOpen(home: string, slug: string | undefined): Promise<string> {
+  if (slug !== undefined) assertSlug(slug);
+  const notAFolder = await storeNotAFolder(home);
+  if (notAFolder !== undefined) throw notAFolder;
+  if (slug === undefined) {
+    if (await storeIsMissing(home)) throw new KiError(noStoreNote(home));
+    return home;
+  }
+  if (!(await hasFolder(home, slug))) throw new KiError(await notFoundMessage(home, slug));
+  return path.join(home, slug);
 }
 
 /** The store folder for the help text. Help must print even when KI_HOME is unusable. */
@@ -144,7 +161,10 @@ async function main(argv: string[]): Promise<number> {
         includeSuperseded: values['include-superseded'],
       });
       if (values.json) printJson({ items, total, nextOffset });
-      else if (items.length > 0) print(items.map((i) => [i.slug, i.projectName ?? '-', i.summary ?? '-'].map(escapeText).join('\t')).join('\n'));
+      else if (items.length > 0 && process.stdout.isTTY) {
+        const text = prettyList(items, { width: process.stdout.columns || 80, stream: process.stdout });
+        if (!showInPager(text, process.env)) print(text);
+      } else if (items.length > 0) print(items.map((i) => [i.slug, i.projectName ?? '-', i.summary ?? '-'].map(escapeText).join('\t')).join('\n'));
       if (nextOffset !== null) note(`Showing ${(offset ?? 0) + 1} to ${nextOffset} of ${total} items. For more, add --offset ${nextOffset}.`);
       const skippedLine = skippedNote(skipped, 'cli');
       if (skippedLine !== undefined) note(skippedLine);
@@ -161,6 +181,14 @@ async function main(argv: string[]): Promise<number> {
       if (item === null) throw new KiError(await notFoundMessage(service.home, slug));
       if (values.json) printJson(item);
       else print(formatKnowledgeItem(item));
+      return 0;
+    }
+    case 'open': {
+      if (positionals.length > 2) throw new UsageError('"open" takes at most one slug.');
+      const folder = await folderToOpen(service.home, positionals[1]);
+      await openInEditor({ target: folder, env: process.env });
+      if (values.json) printJson({ path: folder });
+      else print(`Opened ${escapeText(folder)}`);
       return 0;
     }
     case 'create': {

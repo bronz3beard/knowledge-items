@@ -218,7 +218,8 @@ ki list
 
 ```text
 Created or updated knowledge item: database-choice
-database-choice	my-project	Which database we use, and why
+database-choice  my-project
+  Which database we use, and why
 ```
 
 The store folder now exists and holds one folder, `database-choice`. Read
@@ -340,6 +341,25 @@ be waited for: the command then asks you to save the file and press Enter.
 its output are a terminal, and no option turns that off. Like `approve`, this
 stops accidents and runs that nobody is watching, not a determined agent with
 shell access. It is a label, not a lock. The MCP server has no review tool.
+
+## Looking at the files
+
+```bash
+ki open
+ki open database-choice
+```
+
+The first opens the whole store folder, the second the folder of one item,
+with its `metadata.json` and its `artifacts`. The editor is found as for
+`review`: `$VISUAL`, else `$EDITOR`, else the system's default app, which for
+a folder is the file manager. To see them in VS Code, set
+`VISUAL="code --wait"`; the command then waits until you close the window.
+Set an editor that can open a folder.
+
+These are the real files, not a copy. After you change a summary or an
+artifact by hand, the item no longer matches its `contentHash` and is marked
+as changed outside knowledge-items; `ki validate` names such items. To change
+an item use `create`, and to approve one use `review` or `approve`.
 
 ## Deleting an item
 
@@ -539,6 +559,7 @@ its path on your computer and its web address.
 cd /path/to/knowledge-items
 node dist/cli.js list [--query <words>] [--tag <tag>]... [--project <name>] [--limit <n>] [--offset <n>] [--include-superseded] [--json]
 node dist/cli.js read <slug> [--json]
+node dist/cli.js open [<slug>] [--json]
 node dist/cli.js create <slug> --summary "..." [--project <name>] --artifact notes.md [--tag <tag>] [--supersedes <slug>]... [--json]
 node dist/cli.js approve <slug> --status human-approved [--by <who>] [--json]
 node dist/cli.js review <slug> [--by <who>] [--json]
@@ -560,6 +581,13 @@ node dist/cli.js --help
   human-approved item, when the superseder is itself human-approved and
   unchanged. Otherwise both are listed, and a line on stderr names the items
   listed although superseded.
+  At a terminal, `list` shows each item on two lines, with the summary cut to
+  the width of the window, and a long list opens in `$PAGER`, else `less`
+  (`PAGER=` turns that off, `NO_COLOR=1` the colors). In a pipe or a file it
+  is one line per item, with a tab between slug, project and whole summary.
+- `open` opens the store folder in your editor, or one item's folder when you
+  give its slug, to look through `metadata.json` and the artifacts by hand;
+  see "Looking at the files" below. With `--json` it prints `{ "path" }`.
 - `review` approves or rejects an item by a decision line you edit in your
   editor; see "Approving in your editor" above. With `--json` it prints
   `{ "slug", "decision", "fileChanged", "status" }`; `status` only when the
